@@ -369,7 +369,7 @@
     <link rel="stylesheet" href="/css/style.css">
     <link rel="stylesheet" href="/css/redesign.css">
     <link rel="stylesheet" href="/css/pages.css">
-<link rel="stylesheet" href="/css/nav-mobile.css"><link rel="stylesheet" href="/css/readability.css?v=2"><link rel="stylesheet" href="/css/admin-edit.css?v=4"></head>
+<link rel="stylesheet" href="/css/nav-mobile.css"><link rel="stylesheet" href="/css/readability.css?v=2"><link rel="stylesheet" href="/css/admin-edit.css?v=5"></head>
 <body>
     <div class="sidebar">
         <div class="sidebar-logo">
@@ -379,6 +379,9 @@
         <nav>
             <div class="nav-item active" data-page="dashboard">
                 <i class="fas fa-chart-line"></i> 数据看板
+            </div>
+            <div class="nav-item" data-page="analytics">
+                <i class="fas fa-eye"></i> 网站访问量
             </div>
             <div class="nav-item" data-page="pending">
                 <i class="fas fa-clock"></i> 待审核
@@ -428,6 +431,30 @@
                 <div class="stat-card"><h3 id="statAuthors">0</h3><p>贡献作者</p></div>
                 <div class="stat-card"><h3 id="statVersions">0</h3><p>游戏版本</p></div>
                 <div class="stat-card"><h3 id="statTeams">0</h3><p>汉化组</p></div>
+            </div>
+        </div>
+
+        <div id="analyticsPage" class="page">
+            <div class="visit-analytics-heading">
+                <div><span class="kicker">SITE TRAFFIC</span><h2>网站访问量</h2><p>统计页面浏览次数；不记录访客 IP 或账号。日期按 UTC 计算。</p></div>
+                <button type="button" class="action-btn" onclick="loadVisitAnalytics()"><i class="fas fa-rotate"></i> 刷新数据</button>
+            </div>
+            <p id="visitAnalyticsMessage" class="visit-analytics-message" aria-live="polite"></p>
+            <div class="stats-grid visit-stat-grid">
+                <div class="stat-card"><h3 id="visitTotalViews">—</h3><p>累计浏览</p></div>
+                <div class="stat-card"><h3 id="visitTodayViews">—</h3><p>今日浏览</p></div>
+                <div class="stat-card"><h3 id="visitLast7Days">—</h3><p>近 7 天</p></div>
+                <div class="stat-card"><h3 id="visitLast30Days">—</h3><p>近 30 天</p></div>
+            </div>
+            <div class="visit-analytics-grid">
+                <section class="visit-analytics-card">
+                    <div class="visit-analytics-card-heading"><div><h3>近 30 天趋势</h3><p>每天的页面浏览次数</p></div><span>30 天</span></div>
+                    <div id="visitAnalyticsChart" class="visit-analytics-chart" role="img" aria-label="近 30 天每日访问量图表"></div>
+                </section>
+                <section class="visit-analytics-card">
+                    <div class="visit-analytics-card-heading"><div><h3>热门页面</h3><p>按累计浏览次数排序</p></div><i class="fas fa-arrow-trend-up"></i></div>
+                    <div id="visitTopPages" class="visit-top-pages"><p class="empty-row">正在加载…</p></div>
+                </section>
             </div>
         </div>
 
@@ -815,6 +842,55 @@ async function checkAuth() {
                 document.getElementById('sidebarRejectedBadge').textContent = data.rejected || 0;
             } catch (err) {
                 console.error('加载统计失败:', err);
+            }
+        }
+
+        async function loadVisitAnalytics() {
+            const message = document.getElementById('visitAnalyticsMessage');
+            const chart = document.getElementById('visitAnalyticsChart');
+            const topPages = document.getElementById('visitTopPages');
+            message.textContent = '正在加载访问数据…';
+            try {
+                const response = await axios.get(`${API_BASE}/admin/analytics/visits`);
+                const data = response.data || {};
+                const number = value => (Number(value) || 0).toLocaleString('zh-CN');
+                document.getElementById('visitTotalViews').textContent = number(data.totalViews);
+                document.getElementById('visitTodayViews').textContent = number(data.todayViews);
+                document.getElementById('visitLast7Days').textContent = number(data.last7Days);
+                document.getElementById('visitLast30Days').textContent = number(data.last30Days);
+
+                const days = Array.isArray(data.chart) ? data.chart : [];
+                const maxViews = Math.max(1, ...days.map(day => Number(day.views) || 0));
+                chart.innerHTML = days.map(day => {
+                    const views = Number(day.views) || 0;
+                    const height = views ? Math.max(4, Math.round(views / maxViews * 100)) : 2;
+                    return `<div class="visit-bar-column" title="${escapeHtml(day.date)} · ${number(views)} 次"><span style="--visit-bar-height:${height}%"></span></div>`;
+                }).join('');
+                if (chart.nextElementSibling?.classList.contains('visit-chart-axis')) chart.nextElementSibling.remove();
+                const firstDate = days[0]?.date || '';
+                const lastDate = days[days.length - 1]?.date || '';
+                chart.insertAdjacentHTML('afterend', `<div class="visit-chart-axis"><span>${escapeHtml(firstDate)}</span><span>${escapeHtml(lastDate)}</span></div>`);
+
+                const labels = {
+                    '/': '首页', '/index.html': '首页', '/modpacks.html': '整合包列表',
+                    '/pack.html': '整合包详情', '/submit.html': '分享汉化',
+                    '/my-submissions.html': '我的投稿', '/favorites.html': '我的收藏',
+                    '/updates.html': '最近更新', '/disclaimer.html': '关于与说明'
+                };
+                const pages = Array.isArray(data.topPages) ? data.topPages : [];
+                const maxPageViews = Math.max(1, ...pages.map(page => Number(page.views) || 0));
+                topPages.innerHTML = pages.length ? pages.map(page => {
+                    const views = Number(page.views) || 0;
+                    const share = Math.max(3, Math.round(views / maxPageViews * 100));
+                    const label = labels[page.path] || page.path;
+                    return `<div class="visit-top-page"><div><span>${escapeHtml(label)}</span><b>${number(views)}</b></div><span class="visit-top-page-bar" style="--visit-page-share:${share}%"></span></div>`;
+                }).join('') : '<p class="empty-row">还没有访问记录</p>';
+                message.textContent = '访问统计已更新';
+            } catch (error) {
+                message.textContent = error.response?.data?.error || '访问统计暂时无法加载。请确认已在 Supabase 运行访问统计 SQL。';
+                chart.innerHTML = '';
+                if (chart.nextElementSibling?.classList.contains('visit-chart-axis')) chart.nextElementSibling.remove();
+                topPages.innerHTML = '<p class="empty-row">暂时无法读取页面排行</p>';
             }
         }
 
@@ -1347,6 +1423,7 @@ async function checkAuth() {
                 
                 const titles = {
                     dashboard: '数据看板',
+                    analytics: '网站访问量',
                     pending: '待审核列表',
                     approved: '已通过列表',
                     rejected: '已拒绝列表',
@@ -1359,6 +1436,7 @@ async function checkAuth() {
                 if (pageId === 'modpacks') loadModpacks();
                 if (pageId === 'pending' || pageId === 'approved' || pageId === 'rejected') loadAllSubmissions();
                 if (pageId === 'dashboard') loadStats();
+                if (pageId === 'analytics') loadVisitAnalytics();
                 if (pageId === 'community') loadCommunityContent();
             });
         });

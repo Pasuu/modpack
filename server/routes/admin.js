@@ -171,6 +171,59 @@ router.get('/stats', verifyAdmin, async (req, res) => {
     }
 });
 
+router.get('/analytics/visits', verifyAdmin, async (req, res) => {
+    try {
+        if (!process.env.SUPABASE_SERVICE_KEY) {
+            return res.status(503).json({ error: '访问统计尚未配置服务器端 Supabase Service Key。' });
+        }
+        const now = new Date();
+        const today = now.toISOString().slice(0, 10);
+        const utcDay = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+        const shiftDate = days => {
+            const value = new Date(utcDay);
+            value.setUTCDate(value.getUTCDate() - days);
+            return value.toISOString().slice(0, 10);
+        };
+        const [totalsResult, dailyResult] = await Promise.all([
+            supabaseAdmin.from('site_page_view_totals')
+                .select('page_path, total_views')
+                .order('total_views', { ascending: false }),
+            supabaseAdmin.from('site_daily_page_views')
+                .select('view_date, page_path, view_count')
+                .gte('view_date', shiftDate(29))
+                .lte('view_date', today)
+                .order('view_date', { ascending: true })
+        ]);
+        if (totalsResult.error) throw totalsResult.error;
+        if (dailyResult.error) throw dailyResult.error;
+
+        const totals = totalsResult.data || [];
+        const daily = dailyResult.data || [];
+        const sumViews = rows => rows.reduce((sum, row) => sum + Number(row.view_count || 0), 0);
+        const dailyMap = new Map();
+        for (const row of daily) {
+            dailyMap.set(row.view_date, (dailyMap.get(row.view_date) || 0) + Number(row.view_count || 0));
+        }
+        const chart = [];
+        for (let offset = 29; offset >= 0; offset--) {
+            const date = shiftDate(offset);
+            chart.push({ date, views: dailyMap.get(date) || 0 });
+        }
+
+        res.json({
+            totalViews: totals.reduce((sum, row) => sum + Number(row.total_views || 0), 0),
+            todayViews: sumViews(daily.filter(row => row.view_date === today)),
+            last7Days: sumViews(daily.filter(row => row.view_date >= shiftDate(6))),
+            last30Days: sumViews(daily),
+            chart,
+            topPages: totals.slice(0, 10).map(row => ({ path: row.page_path, views: Number(row.total_views || 0) }))
+        });
+    } catch (error) {
+        console.error('获取网站访问统计失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
 // ========== CurseForge 图片获取接口 ==========
 router.get('/community/comments', verifyAdmin, async (req, res) => {
     try {

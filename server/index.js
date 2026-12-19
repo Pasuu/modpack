@@ -15,7 +15,12 @@ const MAX_UPLOAD_SIZE = 10 * 1024 * 1024;
 const modpacksRoutes = require('./routes/modpacks');
 const adminRoutes = require('./routes/admin');
 const adminAuthRoutes = require('./routes/admin-auth');
-const { supabase } = require('./db');
+const { supabase, supabaseAdmin } = require('./db');
+
+const trackedPublicPages = new Set([
+    '/', '/index.html', '/modpacks.html', '/pack.html', '/submit.html',
+    '/my-submissions.html', '/favorites.html', '/updates.html', '/disclaimer.html'
+]);
 
 // 配置 multer
 const storage = multer.memoryStorage();
@@ -56,6 +61,35 @@ function limitUploads(req, res, next) {
 app.use('/api/modpacks', modpacksRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/admin-auth', adminAuthRoutes);
+
+app.post('/api/analytics/visit', async (req, res) => {
+    const pagePath = String(req.body?.path || '').split(/[?#]/, 1)[0];
+    if (!trackedPublicPages.has(pagePath)) return res.sendStatus(204);
+
+    const origin = String(req.get('origin') || '').trim();
+    const requestHosts = [req.get('x-forwarded-host'), req.get('host')]
+        .filter(Boolean)
+        .map(value => String(value).split(',')[0].trim().toLowerCase());
+    if (origin) {
+        try {
+            if (!requestHosts.includes(new URL(origin).host.toLowerCase())) return res.sendStatus(204);
+        } catch {
+            return res.sendStatus(204);
+        }
+    } else if (req.get('sec-fetch-site') === 'cross-site') {
+        return res.sendStatus(204);
+    }
+
+    if (!process.env.SUPABASE_SERVICE_KEY) return res.sendStatus(204);
+    try {
+        const { error } = await supabaseAdmin.rpc('record_site_page_view', { p_page_path: pagePath });
+        if (error) throw error;
+        res.sendStatus(204);
+    } catch (error) {
+        console.error('记录网站访问量失败:', error);
+        res.sendStatus(204);
+    }
+});
 
 app.get('/share/:id', async (req, res) => {
     const id = String(req.params.id || '');
