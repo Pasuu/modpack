@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
 const { supabase, supabaseAdmin, storageBucket } = require('../db');
 const axios = require('axios'); // 直接引入，不要用 let 声明
 const { requireAdmin, requireSuperAdmin } = require('./admin-auth');
@@ -120,23 +121,6 @@ async function recordTranslationRelease({ modpack, actor, notes = '', fileName =
     }
 }
 
-async function removeReplacedHostedFile(oldValue, newValue) {
-    const oldPath = managedStoragePath(oldValue);
-    const newPath = managedStoragePath(newValue);
-    if (!oldPath || oldPath === newPath) return { attempted: false, removed: null };
-    if (!process.env.SUPABASE_SERVICE_KEY) {
-        return { attempted: true, removed: false, error: '服务器未配置 Supabase Service Key。' };
-    }
-    try {
-        const { error } = await supabaseAdmin.storage.from(storageBucket).remove([oldPath]);
-        if (error) throw error;
-        return { attempted: true, removed: true };
-    } catch (error) {
-        console.error('删除已替换的旧汉化文件失败:', error);
-        return { attempted: true, removed: false, error: error.message };
-    }
-}
-
 // ========== 统计接口 ==========
 router.get('/stats', verifyAdmin, async (req, res) => {
     try {
@@ -221,6 +205,79 @@ router.get('/analytics/visits', verifyAdmin, async (req, res) => {
     } catch (error) {
         console.error('获取网站访问统计失败:', error);
         res.status(500).json({ error: error.message });
+    }
+});
+
+router.post('/storage/upload-url', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const fileName = String(req.body?.fileName || '').trim();
+        const fileSize = Number(req.body?.fileSize);
+        const extension = fileName.match(/\.(zip|rar|7z)$/i)?.[1]?.toLowerCase();
+        if (!extension) return res.status(400).json({ error: '只支持 ZIP、RAR 或 7Z 文件。' });
+        if (!Number.isSafeInteger(fileSize) || fileSize <= 0 || fileSize > 50 * 1024 * 1024) {
+            return res.status(400).json({ error: '文件大小必须大于 0，且不能超过 50 MB。' });
+        }
+        if (!process.env.SUPABASE_SERVICE_KEY || !process.env.SUPABASE_ANON_KEY) {
+            return res.status(503).json({ error: '服务器尚未配置 Supabase 上传密钥。' });
+        }
+
+        const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || `translation.${extension}`;
+        const objectPath = `uploads/${Date.now()}_${crypto.randomUUID()}_${safeName}`;
+        const { data, error } = await supabaseAdmin.storage.from(storageBucket).createSignedUploadUrl(objectPath);
+        if (error) throw error;
+        const { data: publicUrlData } = supabaseAdmin.storage.from(storageBucket).getPublicUrl(data.path);
+        const contentType = extension === 'zip' ? 'application/zip'
+            : extension === 'rar' ? 'application/vnd.rar'
+                : 'application/x-7z-compressed';
+
+        res.json({
+            signedUrl: data.signedUrl,
+            publicUrl: publicUrlData.publicUrl,
+            path: data.path,
+            anonKey: process.env.SUPABASE_ANON_KEY,
+            contentType
+        });
+    } catch (error) {
+        console.error('创建托管文件上传地址失败:', error);
+        res.status(500).json({ error: '无法创建 Supabase Storage 上传地址。请检查 Bucket 和服务器端密钥配置。' });
+    }
+});
+
+router.get('/storage/usage', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        if (!process.env.SUPABASE_SERVICE_KEY) {
+            return res.status(503).json({ error: '空间统计需要服务器端 Supabase Service Key。' });
+        }
+        const { data, error } = await supabaseAdmin.rpc('get_admin_storage_usage');
+        if (error) throw error;
+        const usage = typeof data === 'string' ? JSON.parse(data) : (data || {});
+        const quota = (name, fallback) => {
+            const parsed = Number(process.env[name]);
+            return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : fallback;
+        };
+        const metric = (usedValue, quotaValue) => {
+            const usedBytes = Math.max(0, Number(usedValue) || 0);
+            return {
+                usedBytes,
+                quotaBytes: quotaValue,
+                remainingBytes: Math.max(0, quotaValue - usedBytes),
+                percent: quotaValue ? Math.round(usedBytes / quotaValue * 1000) / 10 : 0,
+                overQuota: usedBytes > quotaValue
+            };
+        };
+        const databaseQuotaBytes = quota('SUPABASE_DATABASE_QUOTA_BYTES', 500_000_000);
+        const storageQuotaBytes = quota('SUPABASE_STORAGE_QUOTA_BYTES', 1_000_000_000);
+        res.json({
+            snapshotAt: new Date().toISOString(),
+            database: metric(usage.database_bytes, databaseQuotaBytes),
+            storage: metric(usage.storage_bytes, storageQuotaBytes),
+            objectCount: Number(usage.object_count) || 0,
+            buckets: Array.isArray(usage.buckets) ? usage.buckets : [],
+            quotaSource: 'environment-or-free-plan-default'
+        });
+    } catch (error) {
+        console.error('获取数据库空间用量失败:', error);
+        res.status(503).json({ error: '空间统计暂时不可用。请确认已在 Supabase 执行 add-storage-usage.sql。' });
     }
 });
 
@@ -526,7 +583,6 @@ router.post('/modpacks/history/:changeId/undo', verifyAdmin, requireSuperAdmin, 
         if (currentError) throw currentError;
 
         let restored = null;
-        let fileCleanup = { attempted: false, removed: null };
         if (change.action === 'update') {
             if (!current || !change.snapshot_before) return res.status(409).json({ error: '当前整合包状态已变化，不能安全撤销。' });
             const fields = ['name', 'img', 'i18version', 'gversion', 'i18team', 'isdownload', 'tags', 'link', 'upstream_version', 'upstream_url', 'upstream_updated_at', 'last_checked_at', 'last_checked_by', 'translation_status', 'translation_updated_at', 'translation_updated_version', 'translation_updated_by'];
@@ -534,12 +590,10 @@ router.post('/modpacks/history/:changeId/undo', verifyAdmin, requireSuperAdmin, 
             const { data, error } = await supabaseAdmin.from('modpacks').update(values).eq('id', change.modpack_id).select().single();
             if (error) throw error;
             restored = data;
-            fileCleanup = await removeReplacedHostedFile(current.link?.download || '', restored.link?.download || '');
         } else if (change.action === 'insert') {
             if (!current) return res.status(409).json({ error: '这个整合包已经不存在，无法撤销新增。' });
             const { error } = await supabaseAdmin.from('modpacks').delete().eq('id', change.modpack_id);
             if (error) throw error;
-            fileCleanup = await removeReplacedHostedFile(current.link?.download || '', '');
         } else {
             if (current || !change.snapshot_before) return res.status(409).json({ error: '整合包已重新创建或记录不完整，不能安全恢复。' });
             const { data, error } = await supabaseAdmin.from('modpacks').insert([change.snapshot_before]).select().single();
@@ -564,7 +618,7 @@ router.post('/modpacks/history/:changeId/undo', verifyAdmin, requireSuperAdmin, 
             after: restored,
             targetChangeId: change.id
         });
-        res.json({ success: true, historySaved, oldFileRemoved: fileCleanup.removed, oldFileCleanupError: fileCleanup.error || null });
+        res.json({ success: true, historySaved, hostedFilesRetained: true });
     } catch (error) {
         console.error('撤销整合包修改失败:', error);
         res.status(500).json({ error: error.message });
@@ -925,24 +979,20 @@ router.put('/modpacks/:id', verifyAdmin, requireSuperAdmin, async (req, res) => 
             fileName: req.body?.release_file_name,
             fileSize: req.body?.release_file_size
         }) : null;
-        const fileCleanup = oldDownload !== newDownload
-            ? await removeReplacedHostedFile(oldDownload, newDownload)
-            : { attempted: false, removed: null };
         const historySaved = await writePackHistory({
             modpackId: data.id,
             action: 'update',
             actor: req.adminUser.username,
             before,
             after: data,
-            undoBlockedReason: fileCleanup.removed === true ? '替换时已删除旧托管文件；为避免恢复一个已不存在的下载链接，这次文件替换不能撤销。' : null
+            undoBlockedReason: null
         });
         res.json({
             success: true,
             data,
             historySaved,
             releaseSaved,
-            oldFileRemoved: fileCleanup.removed,
-            oldFileCleanupError: fileCleanup.error || null
+            hostedFilesRetained: true
         });
     } catch (error) {
         console.error('更新整合包失败:', error);

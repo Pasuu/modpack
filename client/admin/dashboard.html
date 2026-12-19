@@ -369,7 +369,7 @@
     <link rel="stylesheet" href="/css/style.css">
     <link rel="stylesheet" href="/css/redesign.css">
     <link rel="stylesheet" href="/css/pages.css">
-<link rel="stylesheet" href="/css/nav-mobile.css"><link rel="stylesheet" href="/css/readability.css?v=2"><link rel="stylesheet" href="/css/admin-edit.css?v=5"></head>
+<link rel="stylesheet" href="/css/nav-mobile.css"><link rel="stylesheet" href="/css/readability.css?v=2"><link rel="stylesheet" href="/css/admin-edit.css?v=6"></head>
 <body>
     <div class="sidebar">
         <div class="sidebar-logo">
@@ -382,6 +382,9 @@
             </div>
             <div class="nav-item" data-page="analytics">
                 <i class="fas fa-eye"></i> 网站访问量
+            </div>
+            <div class="nav-item" data-page="storage">
+                <i class="fas fa-database"></i> 存储空间
             </div>
             <div class="nav-item" data-page="pending">
                 <i class="fas fa-clock"></i> 待审核
@@ -456,6 +459,35 @@
                     <div id="visitTopPages" class="visit-top-pages"><p class="empty-row">正在加载…</p></div>
                 </section>
             </div>
+        </div>
+
+        <div id="storagePage" class="page">
+            <div class="visit-analytics-heading">
+                <div><span class="kicker">DATABASE & FILE STORAGE</span><h2>存储空间</h2><p>查看 Supabase 数据库和 Storage 文件的当前用量；这里不会统计随网站部署的静态汉化文件。</p></div>
+                <button type="button" class="action-btn" onclick="loadStorageUsage()"><i class="fas fa-rotate"></i> 刷新用量</button>
+            </div>
+            <p id="storageUsageMessage" class="visit-analytics-message" aria-live="polite"></p>
+            <div class="storage-usage-grid">
+                <section class="storage-usage-card">
+                    <div class="storage-usage-card-heading"><span class="storage-usage-icon database"><i class="fas fa-database"></i></span><div><h3>Postgres 数据库</h3><p>表、索引及数据库元数据</p></div></div>
+                    <div class="storage-usage-main"><b id="databaseUsed">—</b><span>已使用</span></div>
+                    <div class="storage-usage-progress"><span id="databaseProgress"></span></div>
+                    <div class="storage-usage-foot"><span>额度 <b id="databaseQuota">—</b></span><span>剩余 <b id="databaseRemaining">—</b></span></div>
+                    <small id="databasePercent" class="storage-usage-percent"></small>
+                </section>
+                <section class="storage-usage-card">
+                    <div class="storage-usage-card-heading"><span class="storage-usage-icon files"><i class="fas fa-box-open"></i></span><div><h3>Supabase 文件存储</h3><p id="storageObjectCount">Storage 对象</p></div></div>
+                    <div class="storage-usage-main"><b id="fileStorageUsed">—</b><span>已使用</span></div>
+                    <div class="storage-usage-progress"><span id="fileStorageProgress"></span></div>
+                    <div class="storage-usage-foot"><span>额度 <b id="fileStorageQuota">—</b></span><span>剩余 <b id="fileStorageRemaining">—</b></span></div>
+                    <small id="fileStoragePercent" class="storage-usage-percent"></small>
+                </section>
+            </div>
+            <section class="visit-analytics-card storage-bucket-card">
+                <div class="visit-analytics-card-heading"><div><h3>Bucket 明细</h3><p>按 Bucket 汇总文件数量和总大小</p></div><span id="storageSnapshotAt">当前快照</span></div>
+                <div class="table-container"><table><thead><tr><th>Bucket</th><th>文件数</th><th>占用空间</th></tr></thead><tbody id="storageBucketRows"><tr><td colspan="3" class="empty-row">正在加载…</td></tr></tbody></table></div>
+            </section>
+            <p class="storage-usage-note">额度默认按 Supabase Free 计划估算：数据库 500 MB、文件存储 1 GB。若套餐不同，可在 Vercel 设置 SUPABASE_DATABASE_QUOTA_BYTES 和 SUPABASE_STORAGE_QUOTA_BYTES。统计是当前快照，Supabase 账单里的文件存储用量按周期平均值计算。</p>
         </div>
 
         <!-- 待审核页面 -->
@@ -604,7 +636,7 @@
                 <div class="form-group"><label>可下载</label><select id="editIsdownload"><option value="true">是</option><option value="false">否</option></select></div>
                 <div class="form-group"><label>标签</label><input type="text" id="editTags" placeholder="用英文逗号分隔"></div>
                 <div class="form-group"><label>下载链接</label><input type="text" id="editDownload"></div>
-                <section class="release-edit-fields"><h4>版本记录 <small>仅在汉化版本或下载链接变化时新增</small></h4><p>填写本次文件信息。替换本站托管文件后，系统会尝试删除旧文件；版本记录只保存文字和文件信息，不保存旧文件。</p><div class="field-pair"><label>本次文件名<input type="text" id="editReleaseFileName" maxlength="240" placeholder="例如：translation-1.2.zip"></label><label>文件大小（MB）<input type="number" id="editReleaseFileSizeMb" min="0" step="0.01" placeholder="例如：8.5"></label></div><label>本次更新说明<textarea id="editReleaseNotes" maxlength="1200" rows="2" placeholder="可写修复内容、翻译范围或兼容性调整"></textarea></label></section>
+                <section class="release-edit-fields"><h4>版本记录 <small>仅在汉化版本或下载链接变化时新增</small></h4><p>上传新版到 Supabase Storage 后会填入下载链接；替换链接不会删除旧文件。</p><div class="admin-file-upload"><label for="editHostedFile">上传新版文件 <small>ZIP / RAR / 7Z，最大 50 MB</small></label><div><input type="file" id="editHostedFile" accept=".zip,.rar,.7z"><button type="button" class="action-btn" onclick="uploadAdminTranslationFile(event)"><i class="fas fa-cloud-arrow-up"></i> 上传到 Storage</button></div><small id="editHostedFileStatus" aria-live="polite"></small></div><div class="field-pair"><label>本次文件名<input type="text" id="editReleaseFileName" maxlength="240" placeholder="例如：translation-1.2.zip"></label><label>文件大小（MB）<input type="number" id="editReleaseFileSizeMb" min="0" step="0.01" placeholder="例如：8.5"></label></div><label>本次更新说明<textarea id="editReleaseNotes" maxlength="1200" rows="2" placeholder="可写修复内容、翻译范围或兼容性调整"></textarea></label></section>
                 <!-- 在 editModal 中添加 -->
 <div class="form-group">
     <label>CurseForge ID</label>
@@ -894,6 +926,52 @@ async function checkAuth() {
             }
         }
 
+        function formatStorageBytes(value) {
+            const bytes = Math.max(0, Number(value) || 0);
+            if (bytes < 1000) return `${bytes.toLocaleString('zh-CN')} B`;
+            const units = ['KB', 'MB', 'GB', 'TB'];
+            let size = bytes / 1000;
+            let unit = 0;
+            while (size >= 1000 && unit < units.length - 1) { size /= 1000; unit++; }
+            return `${size.toFixed(size >= 100 ? 0 : size >= 10 ? 1 : 2)} ${units[unit]}`;
+        }
+
+        async function loadStorageUsage() {
+            const message = document.getElementById('storageUsageMessage');
+            const rows = document.getElementById('storageBucketRows');
+            message.textContent = '正在读取 Supabase 空间用量…';
+            try {
+                const response = await axios.get(`${API_BASE}/admin/storage/usage`);
+                const data = response.data || {};
+                const applyMetric = (metric, prefix) => {
+                    document.getElementById(`${prefix}Used`).textContent = formatStorageBytes(metric.usedBytes);
+                    document.getElementById(`${prefix}Quota`).textContent = formatStorageBytes(metric.quotaBytes);
+                    document.getElementById(`${prefix}Remaining`).textContent = formatStorageBytes(metric.remainingBytes);
+                    const percent = Number(metric.percent) || 0;
+                    const bar = document.getElementById(`${prefix}Progress`);
+                    bar.style.width = `${Math.min(100, percent)}%`;
+                    bar.classList.toggle('over', Boolean(metric.overQuota));
+                    document.getElementById(`${prefix}Percent`).textContent = metric.overQuota
+                        ? `已超过配置额度 ${percent.toFixed(1)}%`
+                        : `已使用 ${percent.toFixed(1)}%`;
+                };
+                applyMetric(data.database || {}, 'database');
+                applyMetric(data.storage || {}, 'fileStorage');
+                document.getElementById('storageObjectCount').textContent = `${Number(data.objectCount || 0).toLocaleString('zh-CN')} 个对象`;
+                document.getElementById('storageSnapshotAt').textContent = data.snapshotAt
+                    ? new Date(data.snapshotAt).toLocaleString('zh-CN')
+                    : '当前快照';
+                const buckets = Array.isArray(data.buckets) ? data.buckets : [];
+                rows.innerHTML = buckets.length ? buckets.map(bucket => `
+                    <tr><td>${escapeHtml(bucket.bucket_id || '')}</td><td>${Number(bucket.object_count || 0).toLocaleString('zh-CN')}</td><td>${formatStorageBytes(bucket.bytes)}</td></tr>
+                `).join('') : '<tr><td colspan="3" class="empty-row">没有 Storage 文件</td></tr>';
+                message.textContent = '已更新。该数值是当前空间快照；随网站部署的静态汉化文件不会计入 Supabase 用量。';
+            } catch (error) {
+                message.textContent = error.response?.data?.error || '空间用量暂时无法读取。请确认已在 Supabase 执行 add-storage-usage.sql。';
+                rows.innerHTML = '<tr><td colspan="3" class="empty-row">暂时无法读取 Bucket 明细</td></tr>';
+            }
+        }
+
         async function loadAllSubmissions() {
             try {
                 const res = await axios.get(`${API_BASE}/admin/submissions/all`);
@@ -1037,7 +1115,6 @@ async function checkAuth() {
                 const response = await axios.post(`${API_BASE}/admin/modpacks/history/${encodeURIComponent(changeId)}/undo`);
                 const warnings = [];
                 if (response.data.historySaved === false) warnings.push('撤销记录未写入，请检查数据库 SQL 是否已更新');
-                if (response.data.oldFileRemoved === false) warnings.push(`旧托管文件删除失败：${response.data.oldFileCleanupError || '请检查 Supabase Storage'}`);
                 alert(`已撤销。${warnings.length ? `\n\n${warnings.join('；')}` : ''}`);
                 await Promise.all([loadPackHistory(), loadModpacks(), loadStats()]);
             } catch (error) {
@@ -1085,6 +1162,8 @@ async function checkAuth() {
                 document.getElementById('editReleaseFileName').value = '';
                 document.getElementById('editReleaseFileSizeMb').value = '';
                 document.getElementById('editReleaseNotes').value = '';
+                document.getElementById('editHostedFile').value = '';
+                document.getElementById('editHostedFileStatus').textContent = '';
                 document.getElementById('modalTitle').textContent = '编辑整合包';
                 document.getElementById('editModal').classList.add('active');
             } catch (err) {
@@ -1112,8 +1191,74 @@ async function checkAuth() {
             document.getElementById('editReleaseFileName').value = '';
             document.getElementById('editReleaseFileSizeMb').value = '';
             document.getElementById('editReleaseNotes').value = '';
+            document.getElementById('editHostedFile').value = '';
+            document.getElementById('editHostedFileStatus').textContent = '';
             document.getElementById('modalTitle').textContent = '添加整合包';
             document.getElementById('editModal').classList.add('active');
+        }
+
+        async function uploadAdminTranslationFile(event) {
+            event?.preventDefault();
+            const input = document.getElementById('editHostedFile');
+            const status = document.getElementById('editHostedFileStatus');
+            const button = event?.currentTarget || document.querySelector('.admin-file-upload button');
+            const file = input.files?.[0];
+            if (!file) {
+                status.textContent = '请先选择 ZIP、RAR 或 7Z 文件。';
+                return;
+            }
+            if (file.size > 50 * 1024 * 1024) {
+                status.textContent = '文件超过 50 MB，请压缩后再上传。';
+                return;
+            }
+            if (!/\.(zip|rar|7z)$/i.test(file.name)) {
+                status.textContent = '只支持 ZIP、RAR、7Z 文件。';
+                return;
+            }
+            const previousText = button.innerHTML;
+            button.disabled = true;
+            button.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 正在上传';
+            status.textContent = '正在上传到 Supabase Storage…';
+            try {
+                const intentResponse = await axios.post(`${API_BASE}/admin/storage/upload-url`, {
+                    fileName: file.name,
+                    fileSize: file.size
+                });
+                const intent = intentResponse.data || {};
+                if (!intent.signedUrl || !intent.publicUrl || !intent.anonKey) {
+                    throw new Error('服务器没有返回完整的 Storage 上传地址。');
+                }
+                const uploadResponse = await fetch(intent.signedUrl, {
+                    method: 'PUT',
+                    headers: {
+                        apikey: intent.anonKey,
+                        Authorization: `Bearer ${intent.anonKey}`,
+                        'Content-Type': intent.contentType || file.type || 'application/octet-stream',
+                        'cache-control': 'max-age=3600',
+                        'x-upsert': 'false'
+                    },
+                    body: file
+                });
+                if (!uploadResponse.ok) {
+                    let uploadError = 'Supabase Storage 拒绝了上传。';
+                    try {
+                        const details = await uploadResponse.json();
+                        uploadError = details.message || details.error || uploadError;
+                    } catch {}
+                    throw new Error(uploadError);
+                }
+                document.getElementById('editDownload').value = intent.publicUrl;
+                document.getElementById('editIsdownload').value = 'true';
+                document.getElementById('editReleaseFileName').value = file.name;
+                document.getElementById('editReleaseFileSizeMb').value = (file.size / 1048576).toFixed(2);
+                status.textContent = '上传完成。点击弹窗底部“保存”后，新链接才会写入整合包；旧文件会保留。';
+                input.value = '';
+            } catch (error) {
+                status.textContent = '上传失败：' + (error.response?.data?.error || error.message);
+            } finally {
+                button.disabled = false;
+                button.innerHTML = previousText;
+            }
         }
 
         document.getElementById('editForm').addEventListener('submit', async (e) => {
@@ -1164,7 +1309,6 @@ async function checkAuth() {
                 const warnings = [];
                 if (saveResponse.data.historySaved === false) warnings.push('修改记录未写入，请确认已运行更新后的 SQL');
                 if (saveResponse.data.releaseSaved === false) warnings.push('汉化版本记录未写入，请确认已运行更新后的 SQL');
-                if (saveResponse.data.oldFileRemoved === false) warnings.push(`新版本已保存，但旧托管文件删除失败：${saveResponse.data.oldFileCleanupError || '请检查 Supabase Storage'}`);
                 alert(`${id ? '更新成功' : '添加成功'}${warnings.length ? `\n\n${warnings.join('；')}` : ''}`);
                 closeModal('editModal');
                 loadModpacks();
@@ -1424,6 +1568,7 @@ async function checkAuth() {
                 const titles = {
                     dashboard: '数据看板',
                     analytics: '网站访问量',
+                    storage: '存储空间',
                     pending: '待审核列表',
                     approved: '已通过列表',
                     rejected: '已拒绝列表',
@@ -1437,6 +1582,7 @@ async function checkAuth() {
                 if (pageId === 'pending' || pageId === 'approved' || pageId === 'rejected') loadAllSubmissions();
                 if (pageId === 'dashboard') loadStats();
                 if (pageId === 'analytics') loadVisitAnalytics();
+                if (pageId === 'storage') loadStorageUsage();
                 if (pageId === 'community') loadCommunityContent();
             });
         });

@@ -1,6 +1,7 @@
 const express = require('express');
 const cors = require('cors');
 const path = require('path');
+const crypto = require('crypto');
 const axios = require('axios');
 const multer = require('multer');
 require('dotenv').config();
@@ -173,6 +174,43 @@ app.get('/api/image-proxy', async (req, res) => {
 });
 
 // 文件上传接口
+app.post('/api/upload-url', limitUploads, async (req, res) => {
+    try {
+        const { supabaseAdmin, storageBucket } = require('./db');
+        const fileName = String(req.body?.fileName || '').trim();
+        const fileSize = Number(req.body?.fileSize);
+        const extension = fileName.match(/\.(zip|rar|7z)$/i)?.[1]?.toLowerCase();
+        if (!extension) return res.status(400).json({ error: '只支持 ZIP、RAR 或 7Z 文件。' });
+        if (!Number.isSafeInteger(fileSize) || fileSize <= 0 || fileSize > 50 * 1024 * 1024) {
+            return res.status(400).json({ error: '文件大小必须大于 0，且不能超过 50 MB。' });
+        }
+        if (!process.env.SUPABASE_SERVICE_KEY || !process.env.SUPABASE_ANON_KEY) {
+            return res.status(503).json({ error: '服务器尚未配置 Supabase 上传密钥。' });
+        }
+
+        const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120) || `translation.${extension}`;
+        const objectPath = `uploads/${Date.now()}_${crypto.randomUUID()}_${safeName}`;
+        const bucket = storageBucket || 'modpacks';
+        const { data, error } = await supabaseAdmin.storage.from(bucket).createSignedUploadUrl(objectPath);
+        if (error) throw error;
+        const { data: publicUrlData } = supabaseAdmin.storage.from(bucket).getPublicUrl(data.path);
+        const contentType = extension === 'zip' ? 'application/zip'
+            : extension === 'rar' ? 'application/vnd.rar'
+                : 'application/x-7z-compressed';
+
+        res.json({
+            signedUrl: data.signedUrl,
+            publicUrl: publicUrlData.publicUrl,
+            path: data.path,
+            anonKey: process.env.SUPABASE_ANON_KEY,
+            contentType
+        });
+    } catch (error) {
+        console.error('创建投稿文件上传地址失败:', error);
+        res.status(500).json({ error: '无法创建 Supabase Storage 上传地址。请稍后重试。' });
+    }
+});
+
 app.post('/api/upload', limitUploads, upload.single('file'), async (req, res) => {
     try {
         const { supabaseAdmin, storageBucket } = require('./db');

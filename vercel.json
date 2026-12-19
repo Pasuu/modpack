@@ -66,6 +66,10 @@
             "dest": "/client/img/$1"
         },
         {
+            "src": "/public/(.*)",
+            "dest": "/client/public/$1"
+        },
+        {
             "src": "/modpacks.html",
             "dest": "/client/modpacks.html"
         },

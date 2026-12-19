@@ -92,7 +92,7 @@ function render(pack) {
       <article class="detail-main">
         <section class="detail-panel" id="sources"><div class="detail-section-title"><div><span class="kicker">GET THE TRANSLATION</span><h2>文件与作品来源</h2></div><i class="fa-solid fa-link"></i></div><div class="detail-sources">${getSources(pack.link) || '<p class="no-source">作者暂未添加可用来源。</p>'}</div><p class="source-note"><i class="fa-solid fa-circle-info"></i> 部分汉化由本站托管，其他资源会跳转到作者或第三方页面。下载前请核对版本和来源。</p></section>
         <section class="detail-panel"><div class="detail-section-title"><div><span class="kicker">PACK INFO</span><h2>整合包信息</h2></div><i class="fa-solid fa-cube"></i></div><dl class="detail-facts"><div><dt>游戏版本</dt><dd>${escapeHtml(game[0] || pack.gversion || '未标注')}</dd></div><div><dt>加载器</dt><dd>${escapeHtml(game[1] || '未标注')}</dd></div><div><dt>汉化版本</dt><dd>${escapeHtml(pack.i18version || '未标注')}</dd></div><div><dt>汉化团队</dt><dd>${escapeHtml(pack.i18team || '社区作者')}</dd></div><div><dt>资源状态</dt><dd>${hasFile ? '本站可下载' : '外部链接 / 暂无托管文件'}</dd></div></dl></section>
-        <section class="detail-panel release-history-panel"><div class="detail-section-title"><div><span class="kicker">TRANSLATION RELEASES</span><h2>汉化版本记录</h2></div><i class="fa-solid fa-clock-rotate-left"></i></div><p class="release-history-note">只记录版本、说明和文件信息；更新后旧文件不会继续托管。</p><div id="translationReleaseList" class="translation-release-list"><p class="community-muted">正在加载版本记录…</p></div></section>
+        <section class="detail-panel release-history-panel"><div class="detail-section-title"><div><span class="kicker">TRANSLATION RELEASES</span><h2>汉化版本记录</h2></div><i class="fa-solid fa-clock-rotate-left"></i></div><p class="release-history-note">版本更新会保留历史文件；此处展示版本信息，不提供旧版本下载链接。</p><div id="translationReleaseList" class="translation-release-list"><p class="community-muted">正在加载版本记录…</p></div></section>
         <section class="detail-panel community-panel" id="communityComments">
           <div class="detail-section-title"><div><span class="kicker">COMMUNITY NOTES</span><h2>玩家评论 <small id="commentCount">加载中</small></h2></div><i class="fa-regular fa-comments"></i></div>
           <div id="commentsList" class="community-comments" aria-live="polite"><p class="community-muted">正在加载评论…</p></div>
@@ -190,7 +190,7 @@ async function loadTranslationReleases(packId) {
     list.innerHTML = releases.length ? releases.map((release, index) => `
       <article class="translation-release-row">
         <div class="translation-release-top"><b>汉化 ${escapeHtml(release.version || '版本未标注')}</b>${index === 0 ? '<span class="release-current">当前记录</span>' : ''}<time>${new Date(release.created_at).toLocaleDateString('zh-CN')}</time></div>
-        <p>${escapeHtml(release.file_name || '文件名未记录')} <span>·</span> ${formatFileSize(release.file_size)} <span>·</span> ${release.has_hosted_file ? (index === 0 ? '本站当前托管' : '曾由本站托管，旧文件已移除') : '外部文件 / 来源'}</p>
+        <p>${escapeHtml(release.file_name || '文件名未记录')} <span>·</span> ${formatFileSize(release.file_size)} <span>·</span> ${release.has_hosted_file ? (index === 0 ? '本站当前托管' : '历史版本文件保留在 Storage') : '外部文件 / 来源'}</p>
         ${release.release_notes ? `<small>${escapeHtml(release.release_notes)}</small>` : ''}
       </article>`).join('') : '<p class="community-muted">还没有版本记录。作者更新并经维护者登记后会显示在这里。</p>';
   } catch (error) {

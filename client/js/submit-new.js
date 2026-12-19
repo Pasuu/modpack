@@ -20,38 +20,58 @@ function formatSize(bytes) {
 async function upload(file) {
   if (!file) return;
   uploaded = null;
-  if (file.size > 10 * 1024 * 1024) return alertMessage('文件超过 10 MB，请压缩后再试。', true);
+  if (file.size > 50 * 1024 * 1024) return alertMessage('文件超过 50 MB，请压缩后再试。', true);
   if (!/\.(zip|rar|7z)$/i.test(file.name)) return alertMessage('只支持 ZIP、RAR、7Z 文件。', true);
 
   document.querySelector('#uploadTitle').textContent = file.name;
   document.querySelector('#uploadState').textContent = `${formatSize(file.size)} · 准备上传`;
   const progress = document.querySelector('#uploadProgress');
   progress.value = 0;
-  const body = new FormData();
-  body.append('file', file);
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/upload');
-  xhr.upload.onprogress = event => {
-    if (!event.lengthComputable) return;
-    progress.value = event.loaded / event.total * 100;
-    document.querySelector('#uploadState').textContent = `正在上传 ${Math.round(progress.value)}%`;
-  };
-  xhr.onload = () => {
-    try {
-      const result = JSON.parse(xhr.responseText);
-      if (xhr.status < 200 || xhr.status >= 300) throw new Error(result.error || '上传失败');
-      uploaded = result;
-      document.querySelector('#uploadState').textContent = `已托管 · ${formatSize(file.size)}`;
-    } catch (error) {
-      uploaded = null;
-      document.querySelector('#uploadState').textContent = error.message;
-    }
-  };
-  xhr.onerror = () => {
+  try {
+    const intentResponse = await fetch('/api/upload-url', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fileName: file.name, fileSize: file.size })
+    });
+    const intent = await intentResponse.json();
+    if (!intentResponse.ok) throw new Error(intent.error || '无法创建文件上传地址。');
+
+    await new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('PUT', intent.signedUrl);
+      xhr.setRequestHeader('apikey', intent.anonKey);
+      xhr.setRequestHeader('Authorization', `Bearer ${intent.anonKey}`);
+      xhr.setRequestHeader('Content-Type', intent.contentType || file.type || 'application/octet-stream');
+      xhr.setRequestHeader('cache-control', 'max-age=3600');
+      xhr.setRequestHeader('x-upsert', 'false');
+      xhr.upload.onprogress = event => {
+        if (!event.lengthComputable) return;
+        progress.value = event.loaded / event.total * 100;
+        document.querySelector('#uploadState').textContent = `正在上传 ${Math.round(progress.value)}%`;
+      };
+      xhr.onload = () => {
+        if (xhr.status < 200 || xhr.status >= 300) {
+          let message = 'Supabase Storage 拒绝了上传。';
+          try {
+            const result = JSON.parse(xhr.responseText);
+            message = result.message || result.error || message;
+          } catch {}
+          reject(new Error(message));
+          return;
+        }
+        resolve();
+      };
+      xhr.onerror = () => reject(new Error('网络错误，上传未完成'));
+      xhr.send(file);
+    });
+
+    uploaded = { url: intent.publicUrl, path: intent.path, fileName: file.name, fileSize: file.size };
+    progress.value = 100;
+    document.querySelector('#uploadState').textContent = `已托管 · ${formatSize(file.size)}`;
+  } catch (error) {
     uploaded = null;
-    document.querySelector('#uploadState').textContent = '网络错误，上传未完成';
-  };
-  xhr.send(body);
+    document.querySelector('#uploadState').textContent = error.message;
+  }
 }
 
 fileInput.addEventListener('change', () => upload(fileInput.files[0]));
