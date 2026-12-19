@@ -1,11 +1,141 @@
 const express = require('express');
 const router = express.Router();
-const { supabase } = require('../db');
+const { supabase, supabaseAdmin, storageBucket } = require('../db');
 const axios = require('axios'); // 直接引入，不要用 let 声明
 const { requireAdmin, requireSuperAdmin } = require('./admin-auth');
 
 // 中间件：验证管理员 token
 const verifyAdmin = requireAdmin;
+
+function packSourceUrl(pack) {
+    const links = pack.link && typeof pack.link === 'object' ? pack.link : {};
+    const directUrl = value => {
+        if (typeof value !== 'string' || !value.trim()) return '';
+        try {
+            const url = new URL(value);
+            return ['http:', 'https:'].includes(url.protocol) ? url.href : '';
+        } catch { return ''; }
+    };
+    const candidates = [
+        directUrl(links.publish),
+        directUrl(links.curseforge) || (links.curseforge ? `https://www.curseforge.com/minecraft/modpacks/${encodeURIComponent(links.curseforge)}` : ''),
+        directUrl(links.modrinth) || (links.modrinth ? `https://modrinth.com/modpack/${encodeURIComponent(links.modrinth)}` : ''),
+        directUrl(links.ftb) || (links.ftb ? `https://www.feed-the-beast.com/modpacks/${encodeURIComponent(links.ftb)}` : ''),
+        directUrl(links.mcmod) || (links.mcmod ? `https://www.mcmod.cn/modpack/${encodeURIComponent(links.mcmod)}.html` : ''),
+        directUrl(links.github) || (links.github ? `https://github.com/${String(links.github).replace(/^\/+|\/+$/g, '')}` : ''),
+        directUrl(links.bilibili) || (links.bilibili ? `https://space.bilibili.com/${encodeURIComponent(links.bilibili)}` : ''),
+        directUrl(links.bilibilidwred) || (links.bilibilidwred ? `https://www.bilibili.com/read/${encodeURIComponent(links.bilibilidwred)}` : ''),
+        directUrl(links.bilibilidwyellow) || (links.bilibilidwyellow ? `https://www.bilibili.com/read/${encodeURIComponent(links.bilibilidwyellow)}` : ''),
+        directUrl(links.bilibilidwvideo) || (links.bilibilidwvideo ? `https://www.bilibili.com/video/${encodeURIComponent(links.bilibilidwvideo)}` : '')
+    ];
+    if (pack.upstream_url) candidates.unshift(directUrl(pack.upstream_url));
+    if (!candidates.some(Boolean)) {
+        for (const [key, value] of Object.entries(links)) {
+            if (['download', 'tags', 'CFPAOrg', 'anyijun', 'gtnh', 'VM0'].includes(key)) continue;
+            const url = directUrl(value);
+            if (url) candidates.push(url);
+        }
+    }
+    return candidates.find(Boolean) || '';
+}
+
+const HISTORY_FIELD_LABELS = {
+    name: '整合包名称', img: '封面图片', i18version: '汉化版本', gversion: '游戏版本',
+    i18team: '汉化团队', isdownload: '托管状态', tags: '标签', link: '链接资料',
+    upstream_version: '原整合包版本', upstream_url: '原包来源', upstream_updated_at: '原包更新时间',
+    last_checked_at: '巡查时间', last_checked_by: '巡查人', translation_status: '汉化跟进状态',
+    translation_updated_at: '汉化跟进时间', translation_updated_version: '已跟进汉化版本', translation_updated_by: '汉化跟进人'
+};
+
+function stableJson(value) {
+    if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+    if (value && typeof value === 'object') {
+        return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(',')}}`;
+    }
+    return JSON.stringify(value);
+}
+
+function changedPackFields(before, after) {
+    return Object.keys(HISTORY_FIELD_LABELS)
+        .filter(key => stableJson(before?.[key]) !== stableJson(after?.[key]))
+        .map(key => HISTORY_FIELD_LABELS[key]);
+}
+
+async function writePackHistory({ modpackId, action, actor, before = null, after = null, targetChangeId = null, undoBlockedReason = null }) {
+    try {
+        const { error } = await supabaseAdmin.from('modpack_change_log').insert([{
+            modpack_id: String(modpackId), action, actor: actor || 'admin',
+            snapshot_before: before, snapshot_after: after, target_change_id: targetChangeId,
+            undo_blocked_reason: undoBlockedReason
+        }]);
+        if (error) throw error;
+        return true;
+    } catch (error) {
+        console.error('写入整合包修改记录失败:', error);
+        return false;
+    }
+}
+
+function managedStoragePath(value) {
+    if (typeof value !== 'string' || !value.trim() || !process.env.SUPABASE_URL) return '';
+    try {
+        const url = new URL(value);
+        const project = new URL(process.env.SUPABASE_URL);
+        const prefix = `/storage/v1/object/public/${encodeURIComponent(storageBucket)}/`;
+        if (url.origin !== project.origin || !url.pathname.startsWith(prefix)) return '';
+        const objectPath = decodeURIComponent(url.pathname.slice(prefix.length));
+        const segments = objectPath.split('/');
+        if (!objectPath.startsWith('uploads/') || objectPath.includes('\\') || /[\u0000-\u001f]/.test(objectPath)) return '';
+        if (segments.some(segment => !segment || segment === '.' || segment === '..')) return '';
+        return objectPath;
+    } catch { return ''; }
+}
+
+function releaseFileName(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+        const url = new URL(value);
+        return decodeURIComponent(url.pathname.split('/').pop() || '').slice(0, 240);
+    } catch { return value.split('/').pop().split('?')[0].slice(0, 240); }
+}
+
+async function recordTranslationRelease({ modpack, actor, notes = '', fileName = '', fileSize = null }) {
+    const download = modpack?.link?.download || '';
+    const parsedSize = fileSize === '' || fileSize == null ? null : Number(fileSize);
+    try {
+        const { error } = await supabaseAdmin.from('modpack_translation_releases').insert([{
+            modpack_id: String(modpack.id),
+            version: String(modpack.i18version || '').trim(),
+            file_name: String(fileName || releaseFileName(download)).trim().slice(0, 240),
+            file_size: Number.isSafeInteger(parsedSize) && parsedSize >= 0 ? parsedSize : null,
+            release_notes: String(notes || '').trim().slice(0, 1200),
+            has_hosted_file: Boolean(managedStoragePath(download)),
+            created_by: actor || 'admin'
+        }]);
+        if (error) throw error;
+        return true;
+    } catch (error) {
+        console.error('写入汉化版本记录失败:', error);
+        return false;
+    }
+}
+
+async function removeReplacedHostedFile(oldValue, newValue) {
+    const oldPath = managedStoragePath(oldValue);
+    const newPath = managedStoragePath(newValue);
+    if (!oldPath || oldPath === newPath) return { attempted: false, removed: null };
+    if (!process.env.SUPABASE_SERVICE_KEY) {
+        return { attempted: true, removed: false, error: '服务器未配置 Supabase Service Key。' };
+    }
+    try {
+        const { error } = await supabaseAdmin.storage.from(storageBucket).remove([oldPath]);
+        if (error) throw error;
+        return { attempted: true, removed: true };
+    } catch (error) {
+        console.error('删除已替换的旧汉化文件失败:', error);
+        return { attempted: true, removed: false, error: error.message };
+    }
+}
 
 // ========== 统计接口 ==========
 router.get('/stats', verifyAdmin, async (req, res) => {
@@ -42,6 +172,410 @@ router.get('/stats', verifyAdmin, async (req, res) => {
 });
 
 // ========== CurseForge 图片获取接口 ==========
+router.get('/community/comments', verifyAdmin, async (req, res) => {
+    try {
+        const status = req.query.status || 'pending';
+        let query = supabaseAdmin.from('modpack_comments').select('*').order('created_at', { ascending: false });
+        if (status !== 'all') query = query.eq('status', status);
+        const { data, error } = await query;
+        if (error) throw error;
+        const packIds = [...new Set((data || []).map(row => String(row.modpack_id)))];
+        const { data: packs, error: packsError } = packIds.length
+            ? await supabaseAdmin.from('modpacks').select('id, name').in('id', packIds)
+            : { data: [], error: null };
+        if (packsError) throw packsError;
+        const packNames = new Map((packs || []).map(pack => [String(pack.id), pack.name]));
+        res.json((data || []).map(row => ({ ...row, pack_name: packNames.get(String(row.modpack_id)) || '已删除的整合包' })));
+    } catch (error) {
+        console.error('加载评论审核队列失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/community/comments/:id', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const status = req.body?.status;
+        if (!['approved', 'rejected'].includes(status)) return res.status(400).json({ error: '审核状态无效。' });
+        const { data, error } = await supabaseAdmin
+            .from('modpack_comments')
+            .update({ status, reviewed_at: new Date().toISOString(), reviewed_by: req.adminUser.username })
+            .eq('id', req.params.id)
+            .eq('status', 'pending')
+            .select('id')
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) return res.status(409).json({ error: '这条评论已被其他管理员处理。' });
+        res.json({ success: true });
+    } catch (error) {
+        console.error('审核评论失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/community/issue-reports', verifyAdmin, async (req, res) => {
+    try {
+        const status = req.query.status || 'pending';
+        let query = supabaseAdmin.from('modpack_issue_reports').select('*').order('created_at', { ascending: false });
+        if (status !== 'all') query = query.eq('status', status);
+        const { data, error } = await query;
+        if (error) throw error;
+        const packIds = [...new Set((data || []).map(row => String(row.modpack_id)))];
+        const { data: packs, error: packsError } = packIds.length
+            ? await supabaseAdmin.from('modpacks').select('id, name').in('id', packIds)
+            : { data: [], error: null };
+        if (packsError) throw packsError;
+        const packNames = new Map((packs || []).map(pack => [String(pack.id), pack.name]));
+        res.json((data || []).map(row => ({ ...row, pack_name: packNames.get(String(row.modpack_id)) || '已删除的整合包' })));
+    } catch (error) {
+        console.error('加载问题反馈失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/community/issue-reports/:id', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const status = req.body?.status;
+        if (!['resolved', 'rejected'].includes(status)) return res.status(400).json({ error: '处理状态无效。' });
+        const adminNotes = String(req.body?.admin_notes || '').trim().slice(0, 1000);
+        const { data, error } = await supabaseAdmin
+            .from('modpack_issue_reports')
+            .update({ status, admin_notes: adminNotes, reviewed_at: new Date().toISOString(), reviewed_by: req.adminUser.username })
+            .eq('id', req.params.id)
+            .eq('status', 'pending')
+            .select('id, status')
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) return res.status(409).json({ error: '这条反馈已被其他管理员处理。' });
+        res.json({ success: true, data });
+    } catch (error) {
+        console.error('处理问题反馈失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/community/compatibility-reports', verifyAdmin, async (req, res) => {
+    try {
+        const status = req.query.status || 'pending';
+        let query = supabaseAdmin.from('modpack_compatibility_reports').select('*').order('created_at', { ascending: false });
+        if (status !== 'all') query = query.eq('status', status);
+        const { data, error } = await query;
+        if (error) throw error;
+        const packIds = [...new Set((data || []).map(row => String(row.modpack_id)))];
+        const { data: packs, error: packsError } = packIds.length
+            ? await supabaseAdmin.from('modpacks').select('id, name').in('id', packIds)
+            : { data: [], error: null };
+        if (packsError) throw packsError;
+        const packNames = new Map((packs || []).map(pack => [String(pack.id), pack.name]));
+        res.json((data || []).map(row => ({ ...row, pack_name: packNames.get(String(row.modpack_id)) || '已删除的整合包' })));
+    } catch (error) {
+        console.error('加载玩家实测反馈失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/community/compatibility-reports/:id', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const status = req.body?.status;
+        if (!['approved', 'rejected'].includes(status)) return res.status(400).json({ error: '审核状态无效。' });
+        const { data, error } = await supabaseAdmin
+            .from('modpack_compatibility_reports')
+            .update({ status, reviewed_at: new Date().toISOString(), reviewed_by: req.adminUser.username })
+            .eq('id', req.params.id)
+            .eq('status', 'pending')
+            .select('id, status')
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) return res.status(409).json({ error: '这条实测反馈已被其他管理员处理。' });
+        res.json({ success: true, data });
+    } catch (error) {
+        console.error('审核玩家实测反馈失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/community/update-reports', verifyAdmin, async (req, res) => {
+    try {
+        const status = req.query.status || 'pending';
+        let query = supabaseAdmin.from('modpack_update_reports').select('*').order('created_at', { ascending: false });
+        if (status !== 'all') query = query.eq('status', status);
+        const { data, error } = await query;
+        if (error) throw error;
+        const packIds = [...new Set((data || []).map(row => String(row.modpack_id)))];
+        const { data: packs, error: packsError } = packIds.length
+            ? await supabaseAdmin.from('modpacks').select('id, name').in('id', packIds)
+            : { data: [], error: null };
+        if (packsError) throw packsError;
+        const packNames = new Map((packs || []).map(pack => [String(pack.id), pack.name]));
+        res.json((data || []).map(row => ({ ...row, pack_name: packNames.get(String(row.modpack_id)) || '已删除的整合包' })));
+    } catch (error) {
+        console.error('加载更新提醒队列失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/community/update-reports/:id/approve', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const { error } = await supabaseAdmin.rpc('approve_modpack_update_report', {
+            p_report_id: req.params.id,
+            p_reviewer: req.adminUser.username
+        });
+        if (error) {
+            const conflict = /no longer pending|not found/i.test(error.message || '');
+            return res.status(conflict ? 409 : 500).json({ error: error.message });
+        }
+        res.json({ success: true, message: '已核实，整合包页面的原包更新信息已更新。' });
+    } catch (error) {
+        console.error('通过更新提醒失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/community/update-reports/:id/reject', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const adminNotes = String(req.body?.reason || '').trim().slice(0, 1000);
+        const { data, error } = await supabaseAdmin
+            .from('modpack_update_reports')
+            .update({ status: 'rejected', admin_notes: adminNotes, reviewed_at: new Date().toISOString(), reviewed_by: req.adminUser.username })
+            .eq('id', req.params.id)
+            .eq('status', 'pending')
+            .select('id')
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) return res.status(409).json({ error: '这条更新提醒已被其他管理员处理。' });
+        res.json({ success: true });
+    } catch (error) {
+        console.error('拒绝更新提醒失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/community/patrol', verifyAdmin, async (req, res) => {
+    try {
+        const { data, error } = await supabaseAdmin
+            .from('modpacks')
+            .select('id, name, gversion, i18team, i18version, link, upstream_version, upstream_url, upstream_updated_at, last_checked_at, last_checked_by, translation_status, translation_updated_at, translation_updated_version, translation_updated_by')
+            .order('last_checked_at', { ascending: true, nullsFirst: true })
+            .order('name', { ascending: true })
+            .limit(1000);
+        if (error) throw error;
+        res.json((data || []).map(pack => ({ ...pack, source_url: packSourceUrl(pack) })));
+    } catch (error) {
+        console.error('加载巡查清单失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/community/patrol/:id/checked', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const { data: before, error: beforeError } = await supabaseAdmin
+            .from('modpacks').select('*').eq('id', req.params.id).maybeSingle();
+        if (beforeError) throw beforeError;
+        if (!before) return res.status(404).json({ error: '没有找到这个整合包。' });
+        const { data, error } = await supabaseAdmin
+            .from('modpacks')
+            .update({ last_checked_at: new Date().toISOString(), last_checked_by: req.adminUser.username })
+            .eq('id', req.params.id)
+            .select()
+            .maybeSingle();
+        if (error) throw error;
+        if (!data) return res.status(404).json({ error: '没有找到这个整合包。' });
+        const historySaved = await writePackHistory({ modpackId: data.id, action: 'update', actor: req.adminUser.username, before, after: data });
+        res.json({ success: true, data, historySaved });
+    } catch (error) {
+        console.error('更新巡查时间失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.put('/community/patrol/:id/translation-current', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const { data: pack, error: packError } = await supabaseAdmin
+            .from('modpacks')
+            .select('*')
+            .eq('id', req.params.id)
+            .maybeSingle();
+        if (packError) throw packError;
+        if (!pack) return res.status(404).json({ error: '没有找到这个整合包。' });
+        const { data, error } = await supabaseAdmin
+            .from('modpacks')
+            .update({
+                translation_status: 'current',
+                translation_updated_at: new Date().toISOString(),
+                translation_updated_version: pack.i18version || '',
+                translation_updated_by: req.adminUser.username
+            })
+            .eq('id', req.params.id)
+            .select()
+            .maybeSingle();
+        if (error) throw error;
+        const historySaved = await writePackHistory({ modpackId: data.id, action: 'update', actor: req.adminUser.username, before: pack, after: data });
+        res.json({ success: true, data, historySaved });
+    } catch (error) {
+        console.error('标记汉化已跟进失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/modpacks/history', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+        const { data, error } = await supabaseAdmin
+            .from('modpack_change_log')
+            .select('id, modpack_id, action, actor, snapshot_before, snapshot_after, target_change_id, undone_at, undone_by, undo_blocked_reason, created_at')
+            .order('created_at', { ascending: false })
+            .limit(limit);
+        if (error) throw error;
+        res.json((data || []).map(row => ({
+            id: row.id,
+            modpack_id: row.modpack_id,
+            pack_name: row.snapshot_after?.name || row.snapshot_before?.name || '已删除的整合包',
+            action: row.action,
+            actor: row.actor,
+            created_at: row.created_at,
+            undone_at: row.undone_at,
+            undone_by: row.undone_by,
+            undo_blocked_reason: row.undo_blocked_reason,
+            target_change_id: row.target_change_id,
+            changed_fields: changedPackFields(row.snapshot_before, row.snapshot_after)
+        })));
+    } catch (error) {
+        console.error('加载整合包修改记录失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.post('/modpacks/history/:changeId/undo', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        const { data: change, error: changeError } = await supabaseAdmin
+            .from('modpack_change_log')
+            .select('*')
+            .eq('id', req.params.changeId)
+            .maybeSingle();
+        if (changeError) throw changeError;
+        if (!change) return res.status(404).json({ error: '没有找到这条修改记录。' });
+        if (!['insert', 'update', 'delete'].includes(change.action)) return res.status(400).json({ error: '这条记录不能撤销。' });
+        if (change.undone_at) return res.status(409).json({ error: '这条修改已经撤销。' });
+        if (change.undo_blocked_reason) return res.status(409).json({ error: change.undo_blocked_reason });
+
+        const { data: newer, error: newerError } = await supabaseAdmin
+            .from('modpack_change_log')
+            .select('id')
+            .eq('modpack_id', change.modpack_id)
+            .gt('created_at', change.created_at)
+            .neq('action', 'undo')
+            .is('undone_at', null)
+            .limit(1);
+        if (newerError) throw newerError;
+        if (newer?.length) return res.status(409).json({ error: '这个整合包之后还有修改，请先从最新记录开始撤销。' });
+
+        const { data: current, error: currentError } = await supabaseAdmin
+            .from('modpacks').select('*').eq('id', change.modpack_id).maybeSingle();
+        if (currentError) throw currentError;
+
+        let restored = null;
+        let fileCleanup = { attempted: false, removed: null };
+        if (change.action === 'update') {
+            if (!current || !change.snapshot_before) return res.status(409).json({ error: '当前整合包状态已变化，不能安全撤销。' });
+            const fields = ['name', 'img', 'i18version', 'gversion', 'i18team', 'isdownload', 'tags', 'link', 'upstream_version', 'upstream_url', 'upstream_updated_at', 'last_checked_at', 'last_checked_by', 'translation_status', 'translation_updated_at', 'translation_updated_version', 'translation_updated_by'];
+            const values = Object.fromEntries(fields.map(key => [key, change.snapshot_before[key]]));
+            const { data, error } = await supabaseAdmin.from('modpacks').update(values).eq('id', change.modpack_id).select().single();
+            if (error) throw error;
+            restored = data;
+            fileCleanup = await removeReplacedHostedFile(current.link?.download || '', restored.link?.download || '');
+        } else if (change.action === 'insert') {
+            if (!current) return res.status(409).json({ error: '这个整合包已经不存在，无法撤销新增。' });
+            const { error } = await supabaseAdmin.from('modpacks').delete().eq('id', change.modpack_id);
+            if (error) throw error;
+            fileCleanup = await removeReplacedHostedFile(current.link?.download || '', '');
+        } else {
+            if (current || !change.snapshot_before) return res.status(409).json({ error: '整合包已重新创建或记录不完整，不能安全恢复。' });
+            const { data, error } = await supabaseAdmin.from('modpacks').insert([change.snapshot_before]).select().single();
+            if (error) throw error;
+            restored = data;
+        }
+
+        const { data: marked, error: markError } = await supabaseAdmin
+            .from('modpack_change_log')
+            .update({ undone_at: new Date().toISOString(), undone_by: req.adminUser.username })
+            .eq('id', change.id)
+            .is('undone_at', null)
+            .select('id')
+            .maybeSingle();
+        if (markError) throw markError;
+        if (!marked) return res.status(409).json({ error: '这条记录刚刚已被撤销。' });
+        const historySaved = await writePackHistory({
+            modpackId: change.modpack_id,
+            action: 'undo',
+            actor: req.adminUser.username,
+            before: current,
+            after: restored,
+            targetChangeId: change.id
+        });
+        res.json({ success: true, historySaved, oldFileRemoved: fileCleanup.removed, oldFileCleanupError: fileCleanup.error || null });
+    } catch (error) {
+        console.error('撤销整合包修改失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
+router.get('/backup/export', verifyAdmin, requireSuperAdmin, async (req, res) => {
+    try {
+        if (!process.env.SUPABASE_SERVICE_KEY) {
+            return res.status(503).json({ error: '导出需要配置服务器端 Supabase Service Key。' });
+        }
+        const fields = 'id, name, img, i18version, gversion, i18team, isdownload, tags, link, upstream_version, upstream_url, upstream_updated_at, last_checked_at, translation_status, translation_updated_at, translation_updated_version';
+        const { data: modpacks, error: packsError } = await supabaseAdmin
+            .from('modpacks')
+            .select(fields)
+            .order('name', { ascending: true });
+        if (packsError) throw packsError;
+        const translationReleases = [];
+        for (let offset = 0; offset < 20000; offset += 1000) {
+            const { data, error } = await supabaseAdmin
+                .from('modpack_translation_releases')
+                .select('modpack_id, version, file_name, file_size, release_notes, has_hosted_file, created_at')
+                .order('created_at', { ascending: true })
+                .range(offset, offset + 999);
+            if (error) throw error;
+            translationReleases.push(...(data || []));
+            if ((data || []).length < 1000) break;
+        }
+
+        const bucket = process.env.SUPABASE_STORAGE_BUCKET || 'modpacks';
+        const storageFiles = [];
+        for (let offset = 0; offset < 20000; offset += 1000) {
+            const { data, error } = await supabaseAdmin.storage.from(bucket).list('uploads', {
+                limit: 1000, offset, sortBy: { column: 'name', order: 'asc' }
+            });
+            if (error) throw error;
+            const page = data || [];
+            storageFiles.push(...page.filter(file => file.id).map(file => ({
+                path: `uploads/${file.name}`,
+                name: file.name,
+                created_at: file.created_at || null,
+                updated_at: file.updated_at || null,
+                size: file.metadata?.size ?? null,
+                mimetype: file.metadata?.mimetype || null
+            })));
+            if (page.length < 1000) break;
+        }
+        res.setHeader('Content-Disposition', 'attachment; filename="modpack-hub-backup.json"');
+        res.json({
+            format: 'modpack-hub-backup-v1',
+            exported_at: new Date().toISOString(),
+            includes: ['整合包公开资料', '汉化版本记录（不含旧文件链接）', 'Supabase Storage 托管文件清单（不含文件本体）'],
+            excludes: ['投稿者邮箱和联系方式', '评论、实测和社区举报内容'],
+            storage_bucket: bucket,
+            modpacks: modpacks || [],
+            translation_releases: translationReleases || [],
+            storage_files: storageFiles
+        });
+    } catch (error) {
+        console.error('导出整合包备份失败:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
+
 router.get('/curseforge/image/:id', verifyAdmin, async (req, res) => {
     try {
         const curseforgeId = req.params.id;
@@ -221,6 +755,7 @@ router.put('/submissions/:id/approve', verifyAdmin, requireSuperAdmin, async (re
                 tags: submission.tags || '',
                 download: submission.download_url || '',
                 curseforge: extractCurseforgeId(submission.curseforge_url),
+                modrinth: extractModrinthSlug(submission.modrinth_url),
                 mcmod: extractMcmodId(submission.mcmod_url),
                 github: extractGithubPath(submission.github_url),
                 bilibili: extractBilibiliUid(submission.bilibili_url),
@@ -228,9 +763,11 @@ router.put('/submissions/:id/approve', verifyAdmin, requireSuperAdmin, async (re
             }
         };
         
-        const { error: insertError } = await supabase
+        const { data: insertedModpack, error: insertError } = await supabase
             .from('modpacks')
-            .insert([modpackData]);
+            .insert([modpackData])
+            .select()
+            .single();
         
         if (insertError) {
             // Supabase 的两张表不能在这里使用跨表事务；插入失败时恢复待审核状态，避免“已通过但未发布”。
@@ -239,8 +776,15 @@ router.put('/submissions/:id/approve', verifyAdmin, requireSuperAdmin, async (re
             }).eq('id', req.params.id).eq('status', 'approved');
             throw insertError;
         }
-        
-        res.json({ success: true, message: '审核通过，已添加到整合包列表' });
+
+        const releaseSaved = await recordTranslationRelease({
+            modpack: insertedModpack,
+            actor: req.adminUser.username,
+            notes: submission.description,
+            fileName: submission.file_name,
+            fileSize: submission.file_size
+        });
+        res.json({ success: true, releaseSaved, message: '审核通过，已添加到整合包列表' });
     } catch (error) {
         console.error('审核通过失败:', error);
         res.status(500).json({ error: error.message });
@@ -280,10 +824,21 @@ router.post('/modpacks', verifyAdmin, requireSuperAdmin, async (req, res) => {
         const { data, error } = await supabase
             .from('modpacks')
             .insert([modpack])
-            .select();
+            .select()
+            .single();
         
         if (error) throw error;
-        res.json({ success: true, data: data[0] });
+        const historySaved = await writePackHistory({
+            modpackId: data.id, action: 'insert', actor: req.adminUser.username, after: data
+        });
+        const releaseSaved = await recordTranslationRelease({
+            modpack: data,
+            actor: req.adminUser.username,
+            notes: req.body?.release_notes,
+            fileName: req.body?.release_file_name,
+            fileSize: req.body?.release_file_size
+        });
+        res.json({ success: true, data, historySaved, releaseSaved });
     } catch (error) {
         console.error('添加整合包失败:', error);
         res.status(500).json({ error: error.message });
@@ -294,14 +849,48 @@ router.post('/modpacks', verifyAdmin, requireSuperAdmin, async (req, res) => {
 router.put('/modpacks/:id', verifyAdmin, requireSuperAdmin, async (req, res) => {
     try {
         const modpack = normalizeModpack(req.body);
+        const { data: before, error: beforeError } = await supabase
+            .from('modpacks').select('*').eq('id', req.params.id).maybeSingle();
+        if (beforeError) throw beforeError;
+        if (!before) return res.status(404).json({ error: '没有找到这个整合包。' });
         const { data, error } = await supabase
             .from('modpacks')
             .update(modpack)
             .eq('id', req.params.id)
-            .select();
+            .select()
+            .maybeSingle();
         
         if (error) throw error;
-        res.json({ success: true, data: data[0] });
+        if (!data) return res.status(404).json({ error: '没有找到这个整合包。' });
+        const oldDownload = before.link?.download || '';
+        const newDownload = data.link?.download || '';
+        const releaseChanged = before.i18version !== data.i18version || (newDownload && oldDownload !== newDownload);
+        const releaseSaved = releaseChanged ? await recordTranslationRelease({
+            modpack: data,
+            actor: req.adminUser.username,
+            notes: req.body?.release_notes,
+            fileName: req.body?.release_file_name,
+            fileSize: req.body?.release_file_size
+        }) : null;
+        const fileCleanup = oldDownload !== newDownload
+            ? await removeReplacedHostedFile(oldDownload, newDownload)
+            : { attempted: false, removed: null };
+        const historySaved = await writePackHistory({
+            modpackId: data.id,
+            action: 'update',
+            actor: req.adminUser.username,
+            before,
+            after: data,
+            undoBlockedReason: fileCleanup.removed === true ? '替换时已删除旧托管文件；为避免恢复一个已不存在的下载链接，这次文件替换不能撤销。' : null
+        });
+        res.json({
+            success: true,
+            data,
+            historySaved,
+            releaseSaved,
+            oldFileRemoved: fileCleanup.removed,
+            oldFileCleanupError: fileCleanup.error || null
+        });
     } catch (error) {
         console.error('更新整合包失败:', error);
         res.status(500).json({ error: error.message });
@@ -311,13 +900,20 @@ router.put('/modpacks/:id', verifyAdmin, requireSuperAdmin, async (req, res) => 
 // 删除整合包
 router.delete('/modpacks/:id', verifyAdmin, requireSuperAdmin, async (req, res) => {
     try {
+        const { data: before, error: beforeError } = await supabase
+            .from('modpacks').select('*').eq('id', req.params.id).maybeSingle();
+        if (beforeError) throw beforeError;
+        if (!before) return res.status(404).json({ error: '没有找到这个整合包。' });
         const { error } = await supabase
             .from('modpacks')
             .delete()
             .eq('id', req.params.id);
         
         if (error) throw error;
-        res.json({ success: true });
+        const historySaved = await writePackHistory({
+            modpackId: before.id, action: 'delete', actor: req.adminUser.username, before
+        });
+        res.json({ success: true, historySaved });
     } catch (error) {
         console.error('删除整合包失败:', error);
         res.status(500).json({ error: error.message });
@@ -335,14 +931,14 @@ function normalizeModpack(input = {}) {
     }
 
     const link = input.link && typeof input.link === 'object' && !Array.isArray(input.link) ? input.link : {};
-    const cleanLink = {
-        tags: String(link.tags || '').trim(),
-        download: String(link.download || '').trim(),
-        curseforge: String(link.curseforge || '').trim(),
-        mcmod: String(link.mcmod || '').trim(),
-        github: String(link.github || '').trim(),
-        bilibili: String(link.bilibili || '').trim()
-    };
+    const cleanLink = Object.fromEntries(
+        Object.entries(link)
+            .filter(([key]) => /^[a-zA-Z0-9_-]{1,64}$/.test(key))
+            .map(([key, value]) => [key, typeof value === 'boolean' ? value : String(value ?? '').trim()])
+    );
+    for (const key of ['tags', 'download', 'curseforge', 'modrinth', 'mcmod', 'github', 'bilibili']) {
+        if (!(key in cleanLink)) cleanLink[key] = '';
+    }
 
     return {
         name: input.name.trim(),
@@ -359,6 +955,12 @@ function normalizeModpack(input = {}) {
 function extractCurseforgeId(url) {
     if (!url) return null;
     const match = url.match(/modpacks\/([^\/]+)/);
+    return match ? match[1] : null;
+}
+
+function extractModrinthSlug(url) {
+    if (!url) return null;
+    const match = url.match(/modrinth\.com\/modpack\/([^/?#]+)/i);
     return match ? match[1] : null;
 }
 

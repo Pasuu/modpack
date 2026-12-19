@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="查看 Modpack Hub 社区玩家发现并经管理员核实的整合包更新。">
+  <title>最近确认更新 · Modpack Hub</title><link rel="icon" href="/img/logo.svg">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <link rel="stylesheet" href="/css/style.css"><link rel="stylesheet" href="/css/redesign.css"><link rel="stylesheet" href="/css/pages.css"><link rel="stylesheet" href="/css/nav-mobile.css"><link rel="stylesheet" href="/css/readability.css?v=2"><link rel="stylesheet" href="/css/interactions.css?v=4">
+</head>
+<body class="recent-updates-page">
+  <header class="hub-nav"><a href="/" class="hub-brand"><img src="/img/logo.svg" alt=""><span>Modpack <b>Hub</b></span></a><nav><a href="/">发现</a><a href="/modpacks.html">整合包</a><a href="/favorites.html">我的收藏</a><a class="on" href="/updates.html">最近更新</a><a href="/submit.html">投稿</a><a href="/my-submissions.html">我的投稿</a><a href="/disclaimer.html">说明</a></nav><a class="hub-submit" href="/modpacks.html">找整合包 <i class="fa-solid fa-arrow-right"></i></a></header>
+  <main class="recent-updates-layout">
+    <section class="recent-updates-head"><div><span class="kicker">COMMUNITY VERIFIED</span><h1>最近确认更新</h1><p>玩家提交线索，管理员核对后发布。这里只记录原整合包更新，不代表汉化文件也同步更新。</p></div><button id="refreshRecentUpdates" type="button"><i class="fa-solid fa-rotate"></i> 刷新</button></section>
+    <div class="recent-updates-meta"><span id="recentUpdatesCount">正在加载…</span><span>按核对时间排列</span></div>
+    <section id="recentUpdatesList" class="recent-updates-list" aria-live="polite"><div class="recent-updates-state"><i class="fa-solid fa-spinner fa-spin"></i><p>正在加载更新记录…</p></div></section>
+  </main>
+  <footer class="hub-footer"><a href="/" class="hub-brand"><img src="/img/logo.svg" alt=""><span>Modpack <b>Hub</b></span></a><span>玩家帮忙发现，站长核对收录。</span><div><a href="/modpacks.html">整合包索引</a><a href="/disclaimer.html">收录说明</a></div></footer>
+  <script src="/js/recent-updates.js"></script>
+</body>
+</html>

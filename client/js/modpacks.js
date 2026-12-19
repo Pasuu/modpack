@@ -1,4 +1,4 @@
-const { createApp, ref, reactive, computed, onMounted, watch } = Vue;
+﻿const { createApp, ref, reactive, computed, onMounted, watch } = Vue;
 
 const API_BASE = '/api';
 
@@ -16,6 +16,7 @@ const App = {
     setup() {
         const modpacks = ref([]);
         const loading = ref(true);
+        const loadError = ref('');
         const searchQuery = ref('');
         
         const filters = reactive({
@@ -26,13 +27,16 @@ const App = {
         
         const filterOptions = reactive({
             versions: [],
-            loaders: ['Forge', 'Fabric', 'NeoForge'],
+            loaders: ['Forge', 'Fabric', 'NeoForge', 'Quilt'],
             tags: []
         });
         
         const currentPage = ref(1);
         const totalPages = ref(1);
+        const totalResults = ref(0);
         const loadingMore = ref(false);
+        const filtersOpen = ref(false);
+        const favoriteIds = ref(new Set(window.ModpackFavorites.all().map(pack => String(pack.id))));
         
         // 按大版本分组
         const versionGroups = computed(() => {
@@ -100,6 +104,7 @@ const App = {
         const fetchModpacks = async (reset = true) => {
             if (reset) {
                 loading.value = true;
+                loadError.value = '';
                 currentPage.value = 1;
             } else {
                 loadingMore.value = true;
@@ -148,6 +153,7 @@ const App = {
                 }
                 
                 const res = await axios.get(`${API_BASE}/modpacks?${params}`);
+                totalResults.value = res.data.total || 0;
                 const data = res.data.data.map(item => ({
                     ...item,
                     tags_list: item.tags ? item.tags.split(',').map(t => t.trim()) : []
@@ -170,6 +176,8 @@ const App = {
                 totalPages.value = res.data.totalPages;
             } catch (err) {
                 console.error('加载失败:', err);
+                if (reset) loadError.value = '整合包列表暂时没有加载出来，请检查网络后重试。';
+                else currentPage.value = Math.max(1, currentPage.value - 1);
             } finally {
                 loading.value = false;
                 loadingMore.value = false;
@@ -180,6 +188,7 @@ const App = {
         const fetchModpacksBackground = async (params, cacheKey) => {
             try {
                 const res = await axios.get(`${API_BASE}/modpacks?${params}`);
+                totalResults.value = res.data.total || 0;
                 const data = res.data.data.map(item => ({
                     ...item,
                     tags_list: item.tags ? item.tags.split(',').map(t => t.trim()) : []
@@ -280,8 +289,16 @@ const App = {
             filters.version = null;
             filters.loader = null;
             filters.tags = [];
+            searchQuery.value = '';
             fetchModpacks(true);
         };
+
+        const toggleFavorite = (pack) => {
+            window.ModpackFavorites.toggle(pack);
+            favoriteIds.value = new Set(window.ModpackFavorites.all().map(item => String(item.id)));
+        };
+        const closeFilters = () => { filtersOpen.value = false; };
+        const toggleFilters = () => { filtersOpen.value = !filtersOpen.value; };
         
         // 清除所有缓存
         const clearAllCache = () => {
@@ -297,6 +314,10 @@ const App = {
         
         const handleSearch = () => {
             fetchModpacks(true);
+        };
+        const retryLoading = async () => {
+            await fetchFilters();
+            await fetchModpacks(true);
         };
         
         // 滚动加载 - 节流
@@ -362,6 +383,7 @@ const clientHeight =
             if (path.startsWith('http')) return path;
             return `/public/down/${path}`;
         };
+        const detailUrl = id => `/pack.html?id=${encodeURIComponent(id)}`;
         
         const displayVersion = computed(() => {
             if (!filters.version) return null;
@@ -369,11 +391,16 @@ const clientHeight =
         });
         
         onMounted(() => {
+            window.addEventListener('modpack-favorites-change', () => {
+                favoriteIds.value = new Set(window.ModpackFavorites.all().map(item => String(item.id)));
+            });
             // 允许首页的“按版本/标签浏览”链接直接带入筛选条件。
             const urlParams = new URLSearchParams(window.location.search);
+            const initialSearch = urlParams.get('search');
             const initialVersion = urlParams.get('version');
             const initialTags = urlParams.get('tags');
             const initialLoader = urlParams.get('loader');
+            if (initialSearch) searchQuery.value = initialSearch;
             if (initialVersion) filters.version = initialVersion;
             if (initialLoader) filters.loader = initialLoader;
             if (initialTags) filters.tags = initialTags.split(',').map(tag => tag.trim()).filter(Boolean);
@@ -387,252 +414,73 @@ const clientHeight =
             if (searchTimeout) clearTimeout(searchTimeout);
             searchTimeout = setTimeout(() => handleSearch(), 500);
         });
+        watch(filtersOpen, (open) => document.body.classList.toggle('filter-drawer-open', open));
         
         const hasMore = computed(() => currentPage.value < totalPages.value);
+        const loadMore = () => {
+            if (hasMore.value && !loadingMore.value) {
+                currentPage.value++;
+                fetchModpacks(false);
+            }
+        };
         
         return {
             modpacks,
             loading,
+            loadError,
             searchQuery,
             filters,
             filterOptions,
+            filtersOpen,
+            favoriteIds,
             versionGroups,
             loadingMore,
             hasMore,
+            loadMore,
+            totalResults,
             displayVersion,
             setVersion,
             setLoader,
             toggleTag,
             clearFilters,
+            toggleFavorite,
+            closeFilters,
+            toggleFilters,
             clearAllCache,
             handleSearch,
+            retryLoading,
             getImageUrl,
             handleImageError,
-            getDownloadUrl
+            getDownloadUrl,
+            detailUrl
         };
     },
     template: `
-        <div>
-            <header class="site-header">
-                <div class="container nav-inner">
-                    <a href="/" class="brand" aria-label="Modpack Hub 首页"><img src="/img/logo.svg" class="brand-mark" alt="Modpack Hub"><span><strong>Modpack Hub</strong></span></a>
-                    <nav class="nav-links" aria-label="主导航">
-                        <a href="/" class="nav-link">首页</a>
-                        <a href="/modpacks.html" class="nav-link active">找整合包</a>
-                        <a href="/submit.html" class="nav-link">提交汉化</a>
-                        <a href="/my-submissions.html" class="nav-link">我的提交</a>
-                        <a href="/disclaimer.html" class="nav-link">说明</a>
-                    </nav>
-                    <a href="/submit.html" class="nav-cta"><i class="fas fa-plus"></i> 提交作品</a>
-                </div>
-            </header>
-            
-            <main class="container">
-                <section class="search-section">
-                    <div class="search-wrapper">
-                        <input type="text" class="search-input" v-model="searchQuery" placeholder="搜索整合包名称、标签或版本...">
-                        <button class="search-button" @click="handleSearch"><i class="fas fa-search"></i> 搜索</button>
-                    </div>
-                </section>
-                
-                <div class="filter-panel">
-                    <div style="display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; margin-bottom: 20px;">
-                        <div style="flex: 1; min-width: 200px;">
-                            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;"><i class="fas fa-tag"></i> 游戏版本</div>
-                            <select class="filter-select" v-model="filters.version" @change="setVersion(filters.version)" style="width: 100%;">
-                                <option :value="null">全部版本</option>
-                                <optgroup v-for="(versions, group) in versionGroups" :key="group" :label="group">
-                                    <option v-for="v in versions" :key="v" :value="v">{{ v }}</option>
-                                </optgroup>
-                            </select>
-                        </div>
-                        
-                        <div style="flex: 1; min-width: 150px;">
-                            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 6px;"><i class="fas fa-microchip"></i> 加载器</div>
-                            <select class="filter-select" v-model="filters.loader" @change="setLoader(filters.loader)" style="width: 100%;">
-                                <option :value="null">全部加载器</option>
-                                <option v-for="loader in filterOptions.loaders" :key="loader" :value="loader">{{ loader }}</option>
-                            </select>
-                        </div>
-                    </div>
-                    
-                    <div class="filter-row" style="margin-bottom: 16px;">
-                        <span class="filter-label"><i class="fas fa-hashtag"></i> 标签 <span style="font-size: 11px; color: var(--text-muted);"></span></span>
-                        <div class="filter-group">
-                            <div v-for="tag in filterOptions.tags" :key="tag"
-                                 class="filter-option"
-                                 :class="{ active: filters.tags.includes(tag) }"
-                                 @click="toggleTag(tag)">
-                                {{ tag }}
-                            </div>
-                        </div>
-                    </div>
-                    
-                    <div class="active-filters" v-if="filters.version || filters.loader || filters.tags.length > 0">
-                        <span class="active-filter-tag" v-if="filters.version">
-                            <i class="fas fa-tag"></i> 版本: {{ displayVersion }}
-                            <i class="fas fa-times" @click="setVersion(null)"></i>
-                        </span>
-                        <span class="active-filter-tag" v-if="filters.loader">
-                            <i class="fas fa-microchip"></i> 加载器: {{ filters.loader }}
-                            <i class="fas fa-times" @click="setLoader(null)"></i>
-                        </span>
-                        <span class="active-filter-tag" v-for="tag in filters.tags" :key="tag">
-                            <i class="fas fa-hashtag"></i> {{ tag }}
-                            <i class="fas fa-times" @click="toggleTag(tag)"></i>
-                        </span>
-                        <button class="clear-all" @click="clearFilters">
-                            <i class="fas fa-trash-alt"></i> 清除全部
-                        </button>
-                        <button class="clear-all" @click="clearAllCache" style="margin-left: 8px;">
-                            <i class="fas fa-broom"></i> 清除缓存
-                        </button>
-                    </div>
-                </div>
-                
-                <div v-if="loading" class="loading-state">
-                    <div class="loading-spinner"></div>
-                    <p>加载整合包数据中...</p>
-                </div>
-                
-                <div v-else-if="modpacks.length === 0" class="empty-state">
-                    <div class="empty-icon"><i class="fas fa-search"></i></div>
-                    <p>没有找到匹配的整合包</p>
-                    <button class="btn-outline" @click="clearFilters">清除筛选条件</button>
-                </div>
-                
-                <div v-else class="modpack-grid">
-                    <div v-for="pack in modpacks" :key="pack.id" class="modpack-card">
-                        <div class="card-image">
-                            <img :src="getImageUrl(pack.img)" :alt="pack.name" loading="lazy" @error="handleImageError">
-                            <div class="card-badge" :class="{ downloadable: pack.isdownload }">
-                                <i :class="pack.isdownload ? 'fas fa-download' : (pack.link?.publish ? 'fas fa-arrow-up-right-from-square' : 'fas fa-clock')"></i>
-                                {{ pack.isdownload ? '可下载' : (pack.link?.publish ? '发布页' : '待上传') }}
-                            </div>
-                        </div>
-                        <div class="card-content">
-                            <h3 class="card-title">{{ pack.name }}</h3>
-                            <div class="card-meta">
-                                <span><i class="fas fa-tag"></i> {{ pack.gversion }}</span>
-                                <span><i class="fas fa-users"></i> {{ pack.i18team }}</span>
-                            </div>
-                            <div class="card-meta">
-                                <span><i class="fas fa-language"></i> 汉化版本 {{ pack.i18version }}</span>
-                            </div>
-                            <div class="card-tags">
-                                <span v-for="tag in pack.tags_list" class="card-tag">{{ tag }}</span>
-                            </div>
-                            
-                            <!-- 完整链接按钮 -->
-                            <div class="card-links">
-                                <!-- CurseForge -->
-                                <a v-if="pack.link?.curseforge" :href="'https://www.curseforge.com/minecraft/modpacks/' + pack.link.curseforge" class="card-link" target="_blank">
-                                    <img src="/img/curseforge.svg" class="icon" alt="CurseForge"> CurseForge
-                                </a>
-                                
-                                <!-- FTB -->
-                                <a v-if="pack.link?.ftb" :href="'https://www.feed-the-beast.com/modpacks/' + pack.link.ftb" class="card-link" target="_blank">
-                                    <img src="/img/ftb.svg" class="icon" alt="FTB"> FTB
-                                </a>
-                                
-                                <!-- MC百科 -->
-                                <a v-if="pack.link?.mcmod" :href="'https://www.mcmod.cn/modpack/' + pack.link.mcmod + '.html'" class="card-link" target="_blank">
-                                    <img src="/img/mcmod.svg" class="icon" alt="MC百科"> MC百科
-                                </a>
-                                
-                                <!-- GitHub -->
-                                <a v-if="pack.link?.github" :href="'https://github.com/' + pack.link.github" class="card-link" target="_blank">
-                                    <i class="fab fa-github"></i> GitHub
-                                </a>
-                                
-                                <!-- B站主页 -->
-                                <a v-if="pack.link?.bilibili" :href="'https://space.bilibili.com/' + pack.link.bilibili" class="card-link" target="_blank">
-                                    <img src="/img/bilibili-line-blue.svg" class="icon" alt="B站主页"> B站主页
-                                </a>
-                                <!-- 作者作品发布页（B站视频/专栏、个人网站等） -->
-                                <a v-if="pack.link?.publish" :href="pack.link.publish" class="card-link" target="_blank" rel="noopener noreferrer">
-                                    <i class="fas fa-arrow-up-right-from-square"></i> 发布页
-                                </a>
-                                
-                                <!-- B站视频 -->
-                                <a v-if="pack.link?.bilibilidwvideo" :href="'https://www.bilibili.com/video/' + pack.link.bilibilidwvideo" class="card-link" target="_blank">
-                                    <img src="/img/bilibili-line-red.svg" class="icon" alt="B站视频"> B站视频
-                                </a>
-                                
-                                <!-- B站文章（红色）-->
-                                <a v-if="pack.link?.bilibilidwred" :href="'https://www.bilibili.com/read/' + pack.link.bilibilidwred" class="card-link" target="_blank">
-                                    <img src="/img/bilibili-line-red.svg" class="icon" alt="B站文章"> B站文章
-                                </a>
-                                
-                                <!-- B站文章（黄色）-->
-                                <a v-if="pack.link?.bilibilidwyellow" :href="'https://www.bilibili.com/read/' + pack.link.bilibilidwyellow" class="card-link" target="_blank">
-                                    <img src="/img/bilibili-line-yellow.svg" class="icon" alt="B站文章"> B站文章
-                                </a>
-                                
-                                <!-- 安逸君 -->
-                                <a v-if="pack.link?.anyijun" href="https://anyijun.com/" class="card-link" target="_blank">
-                                    <img src="/img/anyijun.svg" class="icon" alt="安逸君"> 安逸君
-                                </a>
-                                
-                                <!-- CFPA -->
-                                <a v-if="pack.link?.CFPAOrg" href="https://cfpa.site/" class="card-link" target="_blank">
-                                    <img src="/img/cfpa.svg" class="icon" alt="CFPA"> CFPA
-                                </a>
-                                
-                                <!-- GTNH -->
-                                <a v-if="pack.link?.gtnh" href="https://gtnh.huijiwiki.com/wiki/%E9%A6%96%E9%A1%B5" class="card-link" target="_blank">
-                                    <img src="/img/gtnh.svg" class="icon" alt="GTNH"> GTNH
-                                </a>
-                                
-                                <!-- VM项目 -->
-                                <a v-if="pack.link?.VM" :href="'https://vmct-cn.top/' + pack.link.VM" class="card-link" target="_blank">
-                                    <img src="/img/vm.svg" class="icon" alt="VM项目"> VM项目
-                                </a>
-                                
-                                <!-- VM主页 -->
-                                <a v-if="pack.link?.VM0" href="https://vmct-cn.top/" class="card-link" target="_blank">
-                                    <img src="/img/vm.svg" class="icon" alt="VM主页"> VM主页
-                                </a>
-                                
-                                <!-- 百度网盘 -->
-                                <a v-if="pack.link?.baidupan" :href="'https://pan.baidu.com/s/' + pack.link.baidupan" class="card-link" target="_blank">
-                                    <img src="/img/baiduyun.svg" class="icon" alt="百度网盘"> 百度网盘
-                                </a>
-                                
-                                <!-- Modrinth -->
-                                <a v-if="pack.link?.modrinth" :href="'https://modrinth.com/modpack/' + pack.link.modrinth" class="card-link" target="_blank">
-                                    <i class="fas fa-cube"></i> Modrinth
-                                </a>
-                                
-                                <!-- 下载链接 -->
-                                <a v-if="pack.link?.download" :href="getDownloadUrl(pack.link.download)" class="card-link" download>
-                                    <i class="fas fa-download"></i> 下载
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <div v-if="loadingMore" class="loading-state" style="padding: 40px 0">
-                    <div class="loading-spinner" style="width: 32px; height: 32px;"></div>
-                    <p>加载更多...</p>
+        <div class="discover-page">
+            <header class="hub-nav"><a href="/" class="hub-brand"><img src="/img/logo.svg" alt=""><span>Modpack <b>Hub</b></span></a><nav><a href="/">发现</a><a class="on" href="/modpacks.html">整合包</a><a href="/favorites.html">我的收藏</a><a href="/updates.html">最近更新</a><a href="/submit.html">投稿</a><a href="/my-submissions.html">我的投稿</a><a href="/disclaimer.html">说明</a></nav><a class="hub-submit" href="/submit.html"><i class="fa-solid fa-plus"></i> 分享汉化</a></header>
+            <main class="discover-layout">
+                <section class="discover-top"><div><span class="kicker">MODPACK TRANSLATION INDEX</span><h1>今天想玩什么？</h1><p>看封面认整合包，再按版本和玩法挑一个。</p></div><label class="discover-search"><i class="fa-solid fa-magnifying-glass"></i><input v-model="searchQuery" @keydown.enter="handleSearch" placeholder="搜整合包、版本或标签"><kbd>⌕</kbd></label></section>
+                <div class="discover-columns" @keydown.esc.window="closeFilters">
+                    <div v-if="filtersOpen" class="discover-filter-backdrop" @click="closeFilters"></div>
+                    <aside class="discover-filters" :class="{'is-open':filtersOpen}"><div class="filter-head"><h2>筛选条件</h2><button v-if="filters.version || filters.loader || filters.tags.length" @click="clearFilters">重置</button><button class="filter-close" aria-label="关闭筛选" @click="closeFilters"><i class="fa-solid fa-xmark"></i></button></div>
+                        <section class="filter-block"><h3><i class="fa-solid fa-cube"></i> 游戏版本</h3><div class="version-picks"><button :class="{selected:!filters.version}" @click="setVersion(null)">全部</button><button v-for="version in filterOptions.versions.slice(0,16)" :key="version" :class="{selected:filters.version===version}" @click="setVersion(version)">{{version}}</button></div></section>
+                        <section class="filter-block"><h3><i class="fa-solid fa-gears"></i> 加载器</h3><div class="loader-picks"><button v-for="loader in filterOptions.loaders" :key="loader" :class="{selected:filters.loader===loader}" @click="setLoader(filters.loader===loader?null:loader)">{{loader}}</button></div></section>
+                        <section class="filter-block"><h3><i class="fa-solid fa-hashtag"></i> 玩法标签</h3><div class="tag-picks"><button v-for="tag in filterOptions.tags" :key="tag" :class="{selected:filters.tags.includes(tag)}" @click="toggleTag(tag)">{{tag}}</button></div></section>
+                        <button class="filter-cache" @click="clearAllCache"><i class="fa-solid fa-rotate"></i> 刷新本地列表</button>
+                    </aside>
+                    <section class="discover-results"><div class="results-heading"><div><span class="kicker">BROWSE THE COLLECTION</span><h2>{{filters.version || '全部版本'}}<small v-if="filters.loader"> / {{filters.loader}}</small></h2></div><button class="mobile-filter-trigger" @click="toggleFilters"><i class="fa-solid fa-sliders"></i> 筛选</button><span>{{totalResults}} 个整合包</span></div>
+                        <div v-if="loading" class="discover-state"><div class="loading-spinner"></div><p>正在整理整合包…</p></div>
+                        <div v-else-if="loadError" class="discover-state"><div class="empty-cube"><i class="fa-solid fa-plug-circle-xmark"></i></div><h3>列表暂时离线</h3><p>{{loadError}}</p><button class="hub-submit" @click="retryLoading">重新连接 <i class="fa-solid fa-rotate-right"></i></button></div>
+                        <div v-else-if="modpacks.length===0" class="discover-state"><div class="empty-cube"><i class="fa-solid fa-cube"></i></div><h3>这次没搜到</h3><p>试试换一个版本、标签或关键词。</p><button class="hub-submit" @click="clearFilters">清除筛选</button></div>
+                        <div v-else class="pack-collection"><article v-for="(pack,index) in modpacks" :key="pack.id" class="pack-tile" :style="{'--tile-index':index%12}"><a class="pack-art" :href="detailUrl(pack.id)"><img :src="getImageUrl(pack.img)" :alt="pack.name" loading="lazy" @error="handleImageError"><span class="pack-art-index">{{String(index+1).padStart(2,'0')}}</span><span class="pack-availability" :class="{'has-file':pack.isdownload}"><i :class="pack.isdownload?'fa-solid fa-download':'fa-solid fa-arrow-up-right-from-square'"></i>{{pack.isdownload?'本站可下载':(pack.link?.publish?'作者发布页':'查看来源')}}</span></a><button class="pack-art-favorite" :class="{'is-saved':favoriteIds.has(String(pack.id))}" :aria-label="favoriteIds.has(String(pack.id))?'取消收藏':'收藏'" @click.stop.prevent="toggleFavorite(pack)"><i :class="favoriteIds.has(String(pack.id))?'fa-solid fa-bookmark':'fa-regular fa-bookmark'"></i></button><div class="pack-tile-info"><div class="pack-tile-title"><div><span class="pack-version">{{pack.gversion}}</span><h3>{{pack.name}}</h3></div><a :href="detailUrl(pack.id)" aria-label="查看详情"><i class="fa-solid fa-arrow-up-right-from-square"></i></a></div><p><i class="fa-solid fa-language"></i> {{pack.i18team}} <span>·</span> 汉化 {{pack.i18version}}</p><div class="pack-tile-tags"><span v-for="tag in pack.tags_list" :key="tag">{{tag}}</span></div></div></article></div>
+                        <div v-if="loadingMore" class="discover-state compact"><div class="loading-spinner"></div><p>继续加载…</p></div><div v-if="hasMore&&!loading" class="load-more"><button @click="loadMore">再看一些 <i class="fa-solid fa-arrow-down"></i></button></div>
+                    </section>
                 </div>
             </main>
-            
-            <footer class="footer">
-                <div class="container">
-                    <div class="footer-links">
-                        <a href="/">首页</a>
-                        <a href="/modpacks.html">整合包</a>
-                        <a href="/disclaimer.html">免责声明</a>
-                        <a href="/submit.html">提交汉化</a>
-                        <a href="/my-submissions.html">我的提交</a>
-                    </div>
-                    <p>© 2026 Modpack Hub · Minecraft 整合包汉化社区</p>
-                </div>
-            </footer>
+            <footer class="hub-footer"><a href="/" class="hub-brand"><img src="/img/logo.svg" alt=""><span>Modpack <b>Hub</b></span></a><span>给每一份认真做的汉化，一个被看见的机会。</span><div><a href="/disclaimer.html">投稿与版权说明</a><a href="/admin/login.html">管理入口</a></div></footer>
         </div>
     `
 };
 
 createApp(App).mount('#app');
+            if (initialSearch) searchQuery.value = initialSearch;

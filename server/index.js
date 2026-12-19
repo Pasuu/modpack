@@ -15,6 +15,7 @@ const MAX_UPLOAD_SIZE = 10 * 1024 * 1024;
 const modpacksRoutes = require('./routes/modpacks');
 const adminRoutes = require('./routes/admin');
 const adminAuthRoutes = require('./routes/admin-auth');
+const { supabase } = require('./db');
 
 // 配置 multer
 const storage = multer.memoryStorage();
@@ -55,6 +56,50 @@ function limitUploads(req, res, next) {
 app.use('/api/modpacks', modpacksRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/admin-auth', adminAuthRoutes);
+
+app.get('/share/:id', async (req, res) => {
+    const id = String(req.params.id || '');
+    if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return res.status(404).send('没有找到这份作品。');
+    try {
+        const { data: pack, error } = await supabase
+            .from('modpacks')
+            .select('id, name, img, gversion, i18version, i18team, isdownload, link')
+            .eq('id', id)
+            .maybeSingle();
+        if (error) throw error;
+        if (!pack) return res.status(404).send('没有找到这份作品。');
+
+        const host = String(req.get('host') || '').trim();
+        if (!/^(localhost|127\.0\.0\.1)(:\d{1,5})?$|^[a-z0-9.-]+(?::\d{1,5})?$|^\[[0-9a-f:]+\](?::\d{1,5})?$/i.test(host)) {
+            return res.status(400).send('无效的访问域名。');
+        }
+        const forwardedProto = String(req.get('x-forwarded-proto') || '').split(',')[0].trim().toLowerCase();
+        const protocol = ['http', 'https'].includes(forwardedProto) ? forwardedProto : (host.startsWith('localhost') || host.startsWith('127.0.0.1') ? 'http' : 'https');
+        const configuredOrigin = process.env.PUBLIC_SITE_URL || `${protocol}://${host}`;
+        const originUrl = new URL(configuredOrigin);
+        if (!['http:', 'https:'].includes(originUrl.protocol) || originUrl.username || originUrl.password) {
+            return res.status(500).send('分享页面域名配置无效。');
+        }
+        const origin = originUrl.origin;
+        const detailUrl = `${origin}/pack.html?id=${encodeURIComponent(String(pack.id))}`;
+        const shareUrl = `${origin}/share/${encodeURIComponent(String(pack.id))}`;
+        const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]));
+        let imageUrl = `${origin}/img/logo.svg`;
+        try {
+            const candidate = new URL(String(pack.img || ''), origin);
+            if (['http:', 'https:'].includes(candidate.protocol)) imageUrl = candidate.href;
+        } catch {}
+        const title = `${pack.name} · Modpack Hub`;
+        const loader = String(pack.gversion || '').split('-')[1] || '';
+        const description = `${pack.gversion || 'Minecraft 整合包'}${loader ? ` · ${loader}` : ''} · ${pack.i18team || '社区作者'} 汉化 ${pack.i18version || ''}。${pack.link?.download ? '本站托管文件可下载。' : '查看作者提供的作品来源。'}`;
+        const html = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escapeHtml(title)}</title><meta name="description" content="${escapeHtml(description)}"><link rel="canonical" href="${escapeHtml(shareUrl)}"><meta property="og:type" content="website"><meta property="og:site_name" content="Modpack Hub"><meta property="og:locale" content="zh_CN"><meta property="og:title" content="${escapeHtml(title)}"><meta property="og:description" content="${escapeHtml(description)}"><meta property="og:image" content="${escapeHtml(imageUrl)}"><meta property="og:url" content="${escapeHtml(shareUrl)}"><meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escapeHtml(title)}"><meta name="twitter:description" content="${escapeHtml(description)}"><meta name="twitter:image" content="${escapeHtml(imageUrl)}"><style>body{margin:0;padding:12vh 20px;font:16px system-ui,'Microsoft YaHei',sans-serif;background:#f5f5fb;color:#282a37;text-align:center}img{width:min(240px,70vw);aspect-ratio:16/9;object-fit:cover;border-radius:14px}h1{font-size:26px}p{color:#707587}a{display:inline-block;margin-top:12px;padding:11px 16px;border-radius:9px;background:#6652d3;color:white;text-decoration:none;font-weight:700}</style></head><body><img src="${escapeHtml(imageUrl)}" alt="${escapeHtml(pack.name)}"><h1>${escapeHtml(pack.name)}</h1><p>${escapeHtml(description)}</p><a href="${escapeHtml(detailUrl)}">打开 Modpack Hub 详情</a><script>window.location.replace(${JSON.stringify(detailUrl)});</script></body></html>`;
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.type('html').send(html);
+    } catch (error) {
+        console.error('生成分享预览失败:', error);
+        res.status(500).send('分享页面暂时无法加载。');
+    }
+});
 
 // 图片代理
 app.get('/api/image-proxy', async (req, res) => {

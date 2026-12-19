@@ -1,4 +1,4 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
@@ -6,6 +6,7 @@
     <title>管理后台 - Modpack Hub</title>
     <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;14..32,400;14..32,500;14..32,600;14..32,700;14..32,800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="/css/style.css">
     <style>
         * {
             margin: 0;
@@ -365,7 +366,10 @@
             color: #94a3b8;
         }
     </style>
-</head>
+    <link rel="stylesheet" href="/css/style.css">
+    <link rel="stylesheet" href="/css/redesign.css">
+    <link rel="stylesheet" href="/css/pages.css">
+<link rel="stylesheet" href="/css/nav-mobile.css"><link rel="stylesheet" href="/css/readability.css?v=2"><link rel="stylesheet" href="/css/admin-edit.css?v=4"></head>
 <body>
     <div class="sidebar">
         <div class="sidebar-logo">
@@ -390,6 +394,10 @@
             </div>
             <div class="nav-item" data-page="modpacks">
                 <i class="fas fa-cubes"></i> 整合包管理
+            </div>
+            <div class="nav-item" data-page="community">
+                <i class="fas fa-comments"></i> 社区审核
+                <span id="communityPendingBadge" class="community-pending-badge">0</span>
             </div>
                     <div class="nav-item" data-page="users" onclick="location.href='/admin/users.html'">
             <i class="fas fa-users"></i> 管理员管理
@@ -476,9 +484,13 @@
 
         <!-- 整合包管理页面 -->
         <div id="modpacksPage" class="page">
-            <div style="margin-bottom: 20px;">
+            <div class="admin-pack-actionbar">
                 <button class="btn-add" onclick="openAddModal()"><i class="fas fa-plus"></i> 添加整合包</button>
+                <button class="action-btn btn-view" onclick="openPackHistoryModal()"><i class="fas fa-clock-rotate-left"></i> 修改记录</button>
+                <button class="action-btn btn-view" onclick="exportDataBackup()"><i class="fas fa-download"></i> 导出备份</button>
+                <small>备份包含公开整合包资料和托管文件清单，不包含文件本体或投稿者联系方式。</small>
             </div>
+            <div class="admin-pack-tools"><input id="modpackSearch" type="search" placeholder="搜索名称、版本或汉化组" oninput="filterAdminModpacks()"><span id="modpackCount"></span></div>
             <div class="table-container">
                 <table>
                     <thead>
@@ -489,6 +501,36 @@
                     </tbody>
                 </table>
             </div>
+        </div>
+        <div id="communityPage" class="page">
+            <div class="community-review-tabs">
+                <button class="community-tab active" type="button" onclick="showCommunityTab('updates')">更新提醒 <span id="updateReportCount">0</span></button>
+                <button class="community-tab" type="button" onclick="showCommunityTab('comments')">评论 <span id="commentReviewCount">0</span></button>
+                <button class="community-tab" type="button" onclick="showCommunityTab('issues')">问题反馈 <span id="issueReportCount">0</span></button>
+                <button class="community-tab" type="button" onclick="showCommunityTab('compatibility')">实测反馈 <span id="compatibilityReportCount">0</span></button>
+                <button class="community-tab" type="button" onclick="showCommunityTab('patrol')">巡查清单 <span id="patrolCount">0</span></button>
+            </div>
+            <section id="communityUpdatesPanel" class="community-review-panel">
+                <div class="community-review-heading"><div><h2>玩家发现的更新</h2><p>核对来源后通过，详情页就会标记原整合包已更新。</p></div><button type="button" class="action-btn" onclick="loadCommunityContent()"><i class="fas fa-rotate"></i> 刷新</button></div>
+                <div id="updateReportsList" class="community-review-list"><p class="empty-row">正在加载更新提醒…</p></div>
+            </section>
+            <section id="communityCommentsPanel" class="community-review-panel" hidden>
+                <div class="community-review-heading"><div><h2>待审核评论</h2><p>只有通过的评论会显示在整合包详情页。</p></div><button type="button" class="action-btn" onclick="loadCommunityContent()"><i class="fas fa-rotate"></i> 刷新</button></div>
+                <div id="communityCommentsList" class="community-review-list"><p class="empty-row">正在加载评论…</p></div>
+            </section>
+            <section id="communityIssuesPanel" class="community-review-panel" hidden>
+                <div class="community-review-heading"><div><h2>玩家报告的问题</h2><p>处理完下载、文件或来源问题后，标记为已处理。</p></div><button type="button" class="action-btn" onclick="loadCommunityContent()"><i class="fas fa-rotate"></i> 刷新</button></div>
+                <div id="communityIssuesList" class="community-review-list"><p class="empty-row">正在加载问题反馈…</p></div>
+            </section>
+            <section id="communityCompatibilityPanel" class="community-review-panel" hidden>
+                <div class="community-review-heading"><div><h2>玩家实测兼容性</h2><p>审核后公开游戏版本、加载器和使用结果。</p></div><button type="button" class="action-btn" onclick="loadCommunityContent()"><i class="fas fa-rotate"></i> 刷新</button></div>
+                <div id="communityCompatibilityList" class="community-review-list"><p class="empty-row">正在加载实测反馈…</p></div>
+            </section>
+            <section id="communityPatrolPanel" class="community-review-panel" hidden>
+                <div class="community-review-heading"><div><h2>整合包巡查清单</h2><p>从最久没核对的开始；打开作者页面后，没发现新版本就点“标记已检查”。</p></div><button type="button" class="action-btn" onclick="loadCommunityPatrol()"><i class="fas fa-rotate"></i> 刷新</button></div>
+                <div class="admin-pack-tools"><input id="communityPatrolSearch" type="search" placeholder="搜索名称、版本或汉化组" oninput="renderCommunityPatrol()"><span id="communityPatrolResultCount"></span></div>
+                <div id="communityPatrolList" class="community-review-list"><p class="empty-row">正在加载巡查清单…</p></div>
+            </section>
         </div>
     </div>
 
@@ -535,6 +577,7 @@
                 <div class="form-group"><label>可下载</label><select id="editIsdownload"><option value="true">是</option><option value="false">否</option></select></div>
                 <div class="form-group"><label>标签</label><input type="text" id="editTags" placeholder="用英文逗号分隔"></div>
                 <div class="form-group"><label>下载链接</label><input type="text" id="editDownload"></div>
+                <section class="release-edit-fields"><h4>版本记录 <small>仅在汉化版本或下载链接变化时新增</small></h4><p>填写本次文件信息。替换本站托管文件后，系统会尝试删除旧文件；版本记录只保存文字和文件信息，不保存旧文件。</p><div class="field-pair"><label>本次文件名<input type="text" id="editReleaseFileName" maxlength="240" placeholder="例如：translation-1.2.zip"></label><label>文件大小（MB）<input type="number" id="editReleaseFileSizeMb" min="0" step="0.01" placeholder="例如：8.5"></label></div><label>本次更新说明<textarea id="editReleaseNotes" maxlength="1200" rows="2" placeholder="可写修复内容、翻译范围或兼容性调整"></textarea></label></section>
                 <!-- 在 editModal 中添加 -->
 <div class="form-group">
     <label>CurseForge ID</label>
@@ -550,10 +593,25 @@
 </div>
 
                 <div class="form-group"><label>MC百科 ID</label><input type="text" id="editMcmod"></div>
+                <div class="form-group"><label>Modrinth 整合包 ID</label><input type="text" id="editModrinth" placeholder="项目 slug"></div>
                 <div class="form-group"><label>GitHub</label><input type="text" id="editGithub" placeholder="用户名/仓库名"></div>
                 <div class="form-group"><label>B站 UID</label><input type="text" id="editBilibili"></div>
-                <button type="submit" class="submit-btn">保存</button>
+                <section class="edit-links-section">
+                    <div class="edit-links-heading"><div><h4>视频、文章和其他来源</h4><p>已有字段会全部列出。支持 B 站视频、专栏及自定义网站。</p></div><button type="button" class="action-btn btn-view" onclick="addExtraLinkRow()"><i class="fas fa-plus"></i> 添加链接</button></div>
+                    <datalist id="extraLinkKeyOptions"><option value="bilibilidwvideo" label="B站视频 BV号"></option><option value="bilibilidwred" label="B站文章"></option><option value="bilibilidwyellow" label="B站文章"></option><option value="publish" label="作品发布页"></option><option value="ftb" label="FTB整合包 ID"></option><option value="baidupan" label="百度网盘分享码"></option><option value="VM" label="VM 项目"></option><option value="VM0" label="VM 主页"></option><option value="CFPAOrg" label="CFPA标记"></option><option value="anyijun" label="安逸君标记"></option><option value="gtnh" label="GTNH 标记"></option></datalist>
+                    <div id="extraLinkRows" class="extra-link-rows"></div>
+                    <small class="edit-links-help">类型字段可用建议列表，也可填写自定义字段名；值可以是网址、BV 号、项目 ID 或布尔标记。</small>
+                </section>
+                <div class="edit-form-actions"><button type="submit" class="submit-btn">保存</button><small>更新汉化文件后，再到“巡查清单”标记汉化已跟进。</small></div>
             </form>
+        </div>
+    </div>
+
+    <div id="historyModal" class="modal">
+        <div class="modal-content history-modal-content">
+            <div class="modal-header"><h3><i class="fas fa-clock-rotate-left"></i> 整合包修改记录</h3><button class="close-modal" onclick="closeModal('historyModal')">&times;</button></div>
+            <p class="history-intro">记录“整合包管理”中的新增、编辑、删除和巡查状态调整。撤销会恢复该次操作之前的资料。</p>
+            <div id="packHistoryList" class="pack-history-list"><p class="empty-row">正在加载修改记录…</p></div>
         </div>
     </div>
 
@@ -634,6 +692,14 @@ async function checkAuth() {
         const API_BASE = '/api';
         let currentRejectId = null;
         let allSubmissions = [];
+        let editingPackLink = {};
+        const corePackLinkKeys = new Set(['tags', 'download', 'curseforge', 'mcmod', 'modrinth', 'github', 'bilibili']);
+        const booleanPackLinkKeys = new Set(['CFPAOrg', 'anyijun', 'gtnh', 'VM0']);
+        const packLinkLabels = {
+            bilibilidwvideo: 'B站视频 BV 号', bilibilidwred: 'B站文章 ID', bilibilidwyellow: 'B站文章 ID',
+            publish: '作品发布页', ftb: 'FTB 整合包 ID', baidupan: '百度网盘分享码',
+            VM: 'VM 项目', VM0: 'VM 主页标记', CFPAOrg: 'CFPA 标记', anyijun: '安逸君标记', gtnh: 'GTNH 标记'
+        };
 
         function logout() {
             localStorage.removeItem('admin_token');
@@ -642,6 +708,64 @@ async function checkAuth() {
 
         function closeModal(id) {
             document.getElementById(id).classList.remove('active');
+        }
+
+        document.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            const activeModal = document.querySelector('.modal.active');
+            if (activeModal) closeModal(activeModal.id);
+        });
+        document.querySelectorAll('.modal').forEach(modal => {
+            modal.addEventListener('click', event => {
+                if (event.target === modal) closeModal(modal.id);
+            });
+        });
+
+        function extraLinkRow(key = '', value = '') {
+            const isBoolean = typeof value === 'boolean' || booleanPackLinkKeys.has(key);
+            const checked = value === true || value === 'true';
+            const valueControl = isBoolean
+                ? `<label class="extra-link-boolean"><input class="extra-link-value" type="checkbox" ${checked ? 'checked' : ''}> 启用</label>`
+                : `<input class="extra-link-value" type="text" value="${escapeHtml(String(value ?? ''))}" placeholder="网址、BV 号、项目 ID 或分享码">`;
+            return `<div class="extra-link-row">
+                <div class="extra-link-key-cell"><label>链接类型 / 字段名</label><input class="extra-link-key" type="text" list="extraLinkKeyOptions" value="${escapeHtml(key)}" placeholder="例如 bilibilidwvideo"><small class="extra-link-label">${escapeHtml(packLinkLabels[key] || '自定义链接')}</small></div>
+                <div class="extra-link-value-cell"><label>链接内容</label>${valueControl}</div>
+                <button type="button" class="extra-link-remove" aria-label="删除此链接" title="删除此链接" onclick="this.closest('.extra-link-row').remove()"><i class="fas fa-trash"></i></button>
+            </div>`;
+        }
+
+        function renderExtraLinkRows(link = {}) {
+            const entries = Object.entries(link).filter(([key]) => !corePackLinkKeys.has(key));
+            document.getElementById('extraLinkRows').innerHTML = entries.length
+                ? entries.map(([key, value]) => extraLinkRow(key, value)).join('')
+                : extraLinkRow('publish', '');
+        }
+
+        function addExtraLinkRow() {
+            document.getElementById('extraLinkRows').insertAdjacentHTML('beforeend', extraLinkRow('publish', ''));
+        }
+
+        document.getElementById('extraLinkRows').addEventListener('input', event => {
+            if (!event.target.classList.contains('extra-link-key')) return;
+            const key = event.target.value.trim();
+            const hint = event.target.closest('.extra-link-row').querySelector('.extra-link-label');
+            hint.textContent = packLinkLabels[key] || '自定义链接';
+        });
+
+        function collectExtraLinks() {
+            const extraLinks = {};
+            for (const row of document.querySelectorAll('#extraLinkRows .extra-link-row')) {
+                const key = row.querySelector('.extra-link-key').value.trim();
+                const valueControl = row.querySelector('.extra-link-value');
+                const value = valueControl.type === 'checkbox' ? valueControl.checked : valueControl.value.trim();
+                if (valueControl.type !== 'checkbox' && !value) continue;
+                if (!key) throw new Error('请为每条来源链接填写类型字段名。');
+                if (!/^[a-zA-Z0-9_-]{1,64}$/.test(key)) throw new Error('链接类型需使用 1–64 位英文、数字、下划线或短横线。');
+                if (corePackLinkKeys.has(key)) throw new Error(`“${key}”已在上方单独编辑，请不要重复添加。`);
+                if (Object.prototype.hasOwnProperty.call(extraLinks, key)) throw new Error(`链接类型“${key}”重复了，请合并为一项。`);
+                extraLinks[key] = value;
+            }
+            return extraLinks;
         }
 
         function showDetail(sub) {
@@ -658,6 +782,7 @@ async function checkAuth() {
                 <div class="detail-row"><div class="detail-label">邮箱：</div><div class="detail-value">${escapeHtml(sub.author_email || '无')}</div></div>
                 <div class="detail-row"><div class="detail-label">游戏版本：</div><div class="detail-value">${escapeHtml(sub.game_version)}</div></div>
                 <div class="detail-row"><div class="detail-label">汉化版本：</div><div class="detail-value">${escapeHtml(sub.i18n_version)}</div></div>
+                ${sub.description ? `<div class="detail-row"><div class="detail-label">补充说明：</div><div class="detail-value">${escapeHtml(sub.description)}</div></div>` : ''}
                 <div class="detail-row"><div class="detail-label">标签：</div><div class="detail-value">${escapeHtml(tags)}</div></div>
                 <div class="detail-row"><div class="detail-label">图片：</div><div class="detail-value">${renderLink(sub.image_url, '查看图片') || '无'}</div></div>
                 <div class="detail-row"><div class="detail-label">下载链接：</div><div class="detail-value">${renderLink(sub.download_url, '下载文件') || '无'}</div></div>
@@ -748,8 +873,10 @@ async function checkAuth() {
         async function approveSubmission(id) {
             if (!confirm('确定通过该汉化包吗？')) return;
             try {
-                await axios.put(`${API_BASE}/admin/submissions/${id}/approve`);
-                alert('审核通过！已添加到整合包列表');
+                const response = await axios.put(`${API_BASE}/admin/submissions/${id}/approve`);
+                alert(response.data.releaseSaved === false
+                    ? '审核通过并已添加到整合包列表，但版本记录没有写入。请确认已运行更新后的社区 SQL。'
+                    : '审核通过！已添加到整合包列表和汉化版本记录。');
                 loadAllSubmissions();
                 loadModpacks();
                 loadStats();
@@ -781,23 +908,81 @@ async function checkAuth() {
             }
         }
 
+        let adminModpacks = [];
+        function filterAdminModpacks() {
+            const query = (document.getElementById('modpackSearch')?.value || '').trim().toLowerCase();
+            const data = adminModpacks.filter(pack => [pack.name, pack.gversion, pack.i18team].some(value => String(value || '').toLowerCase().includes(query)));
+            document.getElementById('modpackCount').textContent = `${data.length} / ${adminModpacks.length} 个整合包`;
+            document.getElementById('modpacksList').innerHTML = data.length ? data.map(pack => `
+                    <tr>
+                        <td><span class="admin-pack-name"><img src="${escapeHtml(pack.img || '/img/logo.svg')}" alt="" onerror="this.src='/img/logo.svg'"><strong>${escapeHtml(pack.name)}</strong></span></td><td>${escapeHtml(pack.gversion)}</td><td>${escapeHtml(pack.i18team)}</td>
+                        <td><button class="action-btn btn-edit" onclick="openEditModal(${pack.id})">编辑</button><button class="action-btn btn-delete" onclick="deleteModpack(${pack.id})">删除</button></td>
+                    </tr>`).join('') : '<tr><td colspan="4" class="empty-row">没有匹配的整合包</td></tr>';
+        }
         async function loadModpacks() {
             try {
                 const res = await axios.get(`${API_BASE}/modpacks?limit=200`);
-                const data = res.data.data;
-                document.getElementById('modpacksList').innerHTML = data.length ? data.map(pack => `
-                    <tr>
-                        <td>${escapeHtml(pack.name)}</td>
-                        <td>${escapeHtml(pack.gversion)}</td>
-                        <td>${escapeHtml(pack.i18team)}</td>
-                        <td>
-                            <button class="action-btn btn-edit" onclick="openEditModal(${pack.id})">编辑</button>
-                            <button class="action-btn btn-delete" onclick="deleteModpack(${pack.id})">删除</button>
-                        </td>
-                    </tr>
-                `).join('') : '<tr><td colspan="4" class="empty-row">暂无整合包</td></tr>';
+                adminModpacks = res.data.data || [];
+                filterAdminModpacks();
             } catch (err) {
                 console.error('加载整合包失败:', err);
+            }
+        }
+
+        async function openPackHistoryModal() {
+            document.getElementById('historyModal').classList.add('active');
+            await loadPackHistory();
+        }
+
+        async function loadPackHistory() {
+            const list = document.getElementById('packHistoryList');
+            list.innerHTML = '<p class="empty-row">正在加载修改记录…</p>';
+            try {
+                const response = await axios.get(`${API_BASE}/admin/modpacks/history?limit=100`);
+                const rows = response.data || [];
+                const actionLabels = { insert: '新增整合包', update: '编辑整合包', delete: '删除整合包', undo: '撤销操作' };
+                list.innerHTML = rows.length ? rows.map(row => `
+                    <article class="pack-history-row">
+                        <div class="pack-history-heading"><div><span class="history-action ${escapeHtml(row.action)}">${escapeHtml(actionLabels[row.action] || row.action)}</span><b>${escapeHtml(row.pack_name)}</b></div><time>${formatCommunityDate(row.created_at)}</time></div>
+                        <p>${row.changed_fields?.length ? `修改内容：${row.changed_fields.map(escapeHtml).join('、')}` : (row.action === 'undo' ? '已恢复到先前的资料状态。' : '没有记录到字段差异。')}</p>
+                        <small>操作人：${escapeHtml(row.actor || '管理员')}${row.undone_at ? ` · 已由 ${escapeHtml(row.undone_by || '管理员')} 撤销` : ''}</small>
+                        ${row.undo_blocked_reason ? `<p class="history-undo-blocked">${escapeHtml(row.undo_blocked_reason)}</p>` : ''}
+                        ${['insert', 'update', 'delete'].includes(row.action) && !row.undone_at && !row.undo_blocked_reason ? `<button type="button" class="history-undo" onclick="undoPackChange('${escapeHtml(row.id)}','${escapeHtml(row.action)}')">${row.action === 'delete' ? '恢复整合包' : row.action === 'insert' ? '撤销新增' : '恢复修改前资料'}</button>` : ''}
+                    </article>`).join('') : '<p class="empty-row">还没有修改记录。运行更新后的社区 SQL 后，新操作会开始记录。</p>';
+            } catch (error) {
+                list.innerHTML = `<p class="empty-row">加载修改记录失败：${escapeHtml(error.response?.data?.error || error.message)}。请先运行更新后的社区功能 SQL。</p>`;
+            }
+        }
+
+        async function undoPackChange(changeId, action) {
+            const messages = { update: '恢复为这次修改前的资料？', insert: '撤销新增会删除这个整合包，继续吗？', delete: '恢复这条记录中删除的整合包？' };
+            if (!confirm(messages[action] || '确认撤销这项操作？')) return;
+            try {
+                const response = await axios.post(`${API_BASE}/admin/modpacks/history/${encodeURIComponent(changeId)}/undo`);
+                const warnings = [];
+                if (response.data.historySaved === false) warnings.push('撤销记录未写入，请检查数据库 SQL 是否已更新');
+                if (response.data.oldFileRemoved === false) warnings.push(`旧托管文件删除失败：${response.data.oldFileCleanupError || '请检查 Supabase Storage'}`);
+                alert(`已撤销。${warnings.length ? `\n\n${warnings.join('；')}` : ''}`);
+                await Promise.all([loadPackHistory(), loadModpacks(), loadStats()]);
+            } catch (error) {
+                alert('撤销失败：' + (error.response?.data?.error || error.message));
+            }
+        }
+
+        async function exportDataBackup() {
+            try {
+                const response = await axios.get(`${API_BASE}/admin/backup/export`);
+                const blob = new Blob([JSON.stringify(response.data, null, 2)], { type: 'application/json;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                link.href = url;
+                link.download = `modpack-hub-backup-${new Date().toISOString().slice(0, 10)}.json`;
+                document.body.appendChild(link);
+                link.click();
+                link.remove();
+                setTimeout(() => URL.revokeObjectURL(url), 1000);
+            } catch (error) {
+                alert('导出失败：' + (error.response?.data?.error || error.message));
             }
         }
 
@@ -805,6 +990,8 @@ async function checkAuth() {
             try {
                 const res = await axios.get(`${API_BASE}/modpacks/${id}`);
                 const pack = res.data;
+                editingPackLink = pack.link && typeof pack.link === 'object' ? pack.link : {};
+                renderExtraLinkRows(editingPackLink);
                 document.getElementById('editId').value = pack.id;
                 document.getElementById('editName').value = pack.name;
                 document.getElementById('editImg').value = pack.img || '';
@@ -816,8 +1003,12 @@ async function checkAuth() {
                 document.getElementById('editDownload').value = pack.link?.download || '';
                 document.getElementById('editCurseforge').value = pack.link?.curseforge || '';
                 document.getElementById('editMcmod').value = pack.link?.mcmod || '';
+                document.getElementById('editModrinth').value = pack.link?.modrinth || '';
                 document.getElementById('editGithub').value = pack.link?.github || '';
                 document.getElementById('editBilibili').value = pack.link?.bilibili || '';
+                document.getElementById('editReleaseFileName').value = '';
+                document.getElementById('editReleaseFileSizeMb').value = '';
+                document.getElementById('editReleaseNotes').value = '';
                 document.getElementById('modalTitle').textContent = '编辑整合包';
                 document.getElementById('editModal').classList.add('active');
             } catch (err) {
@@ -826,6 +1017,8 @@ async function checkAuth() {
         }
 
         function openAddModal() {
+            editingPackLink = {};
+            renderExtraLinkRows({});
             document.getElementById('editId').value = '';
             document.getElementById('editName').value = '';
             document.getElementById('editImg').value = '';
@@ -837,8 +1030,12 @@ async function checkAuth() {
             document.getElementById('editDownload').value = '';
             document.getElementById('editCurseforge').value = '';
             document.getElementById('editMcmod').value = '';
+            document.getElementById('editModrinth').value = '';
             document.getElementById('editGithub').value = '';
             document.getElementById('editBilibili').value = '';
+            document.getElementById('editReleaseFileName').value = '';
+            document.getElementById('editReleaseFileSizeMb').value = '';
+            document.getElementById('editReleaseNotes').value = '';
             document.getElementById('modalTitle').textContent = '添加整合包';
             document.getElementById('editModal').classList.add('active');
         }
@@ -846,6 +1043,27 @@ async function checkAuth() {
         document.getElementById('editForm').addEventListener('submit', async (e) => {
             e.preventDefault();
             const id = document.getElementById('editId').value;
+            let extraLinks;
+            try {
+                extraLinks = collectExtraLinks();
+            } catch (error) {
+                alert(error.message);
+                return;
+            }
+            const linkData = {
+                ...editingPackLink,
+                tags: document.getElementById('editTags').value,
+                download: document.getElementById('editDownload').value,
+                curseforge: document.getElementById('editCurseforge').value,
+                mcmod: document.getElementById('editMcmod').value,
+                modrinth: document.getElementById('editModrinth').value,
+                github: document.getElementById('editGithub').value,
+                bilibili: document.getElementById('editBilibili').value
+            };
+            for (const key of Object.keys(linkData)) {
+                if (!corePackLinkKeys.has(key)) delete linkData[key];
+            }
+            Object.assign(linkData, extraLinks);
             const data = {
                 name: document.getElementById('editName').value,
                 img: document.getElementById('editImg').value,
@@ -853,23 +1071,25 @@ async function checkAuth() {
                 gversion: document.getElementById('editGversion').value,
                 i18team: document.getElementById('editI18team').value,
                 isdownload: document.getElementById('editIsdownload').value === 'true',
-                link: {
-                    tags: document.getElementById('editTags').value,
-                    download: document.getElementById('editDownload').value,
-                    curseforge: document.getElementById('editCurseforge').value,
-                    mcmod: document.getElementById('editMcmod').value,
-                    github: document.getElementById('editGithub').value,
-                    bilibili: document.getElementById('editBilibili').value
-                }
+                release_file_name: document.getElementById('editReleaseFileName').value.trim(),
+                release_file_size: document.getElementById('editReleaseFileSizeMb').value
+                    ? Math.round(Number(document.getElementById('editReleaseFileSizeMb').value) * 1024 * 1024)
+                    : '',
+                release_notes: document.getElementById('editReleaseNotes').value.trim(),
+                link: linkData
             };
             try {
+                let saveResponse;
                 if (id) {
-                    await axios.put(`${API_BASE}/admin/modpacks/${id}`, data);
-                    alert('更新成功');
+                    saveResponse = await axios.put(`${API_BASE}/admin/modpacks/${id}`, data);
                 } else {
-                    await axios.post(`${API_BASE}/admin/modpacks`, data);
-                    alert('添加成功');
+                    saveResponse = await axios.post(`${API_BASE}/admin/modpacks`, data);
                 }
+                const warnings = [];
+                if (saveResponse.data.historySaved === false) warnings.push('修改记录未写入，请确认已运行更新后的 SQL');
+                if (saveResponse.data.releaseSaved === false) warnings.push('汉化版本记录未写入，请确认已运行更新后的 SQL');
+                if (saveResponse.data.oldFileRemoved === false) warnings.push(`新版本已保存，但旧托管文件删除失败：${saveResponse.data.oldFileCleanupError || '请检查 Supabase Storage'}`);
+                alert(`${id ? '更新成功' : '添加成功'}${warnings.length ? `\n\n${warnings.join('；')}` : ''}`);
                 closeModal('editModal');
                 loadModpacks();
                 loadStats();
@@ -879,10 +1099,10 @@ async function checkAuth() {
         });
 
         async function deleteModpack(id) {
-            if (!confirm('确定删除该整合包吗？此操作不可恢复')) return;
+            if (!confirm('确定删除该整合包吗？删除记录会保存在“修改记录”中，可从那里尝试恢复。')) return;
             try {
-                await axios.delete(`${API_BASE}/admin/modpacks/${id}`);
-                alert('删除成功');
+                const response = await axios.delete(`${API_BASE}/admin/modpacks/${id}`);
+                alert(response.data.historySaved === false ? '删除成功，但修改记录未写入，无法从后台历史恢复。请检查数据库 SQL 是否已更新。' : '删除成功，记录已保存，可从“修改记录”恢复。');
                 loadModpacks();
                 loadStats();
             } catch (err) {
@@ -906,6 +1126,213 @@ async function checkAuth() {
             }
         }
 
+        function formatCommunityDate(value) {
+            return value ? new Date(value).toLocaleString('zh-CN', { dateStyle: 'medium', timeStyle: 'short' }) : '时间未知';
+        }
+
+        async function loadCommunityContent() {
+            const updateList = document.getElementById('updateReportsList');
+            const commentList = document.getElementById('communityCommentsList');
+            const issueList = document.getElementById('communityIssuesList');
+            const compatibilityList = document.getElementById('communityCompatibilityList');
+            try {
+                const response = await axios.get(`${API_BASE}/admin/community/update-reports?status=pending`);
+                const reports = response.data || [];
+                document.getElementById('updateReportCount').textContent = reports.length;
+                updateList.innerHTML = reports.length ? reports.map(report => `
+                    <article class="community-review-card">
+                        <div class="community-review-card-head"><div><span class="community-review-kind">更新提醒</span><h3>${escapeHtml(report.pack_name)}</h3></div><time>${formatCommunityDate(report.created_at)}</time></div>
+                        <p><b>报告版本：</b>${escapeHtml(report.reported_version || '未提供')}　<b>提交者：</b>${escapeHtml(report.reporter_name || '玩家')}</p>
+                        ${report.details ? `<p class="community-review-details">${escapeHtml(report.details)}</p>` : ''}
+                        <a class="community-review-source" href="${safeUrl(report.source_url)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-arrow-up-right-from-square"></i> 打开作者来源核对</a>
+                        <div class="community-review-actions"><button class="btn-approve" onclick="approveUpdateReport('${escapeHtml(report.id)}')">核对通过</button><button class="btn-reject" onclick="rejectUpdateReport('${escapeHtml(report.id)}')">不采纳</button></div>
+                    </article>`).join('') : '<p class="empty-row">目前没有待核对的更新提醒。</p>';
+            } catch (error) {
+                updateList.innerHTML = `<p class="empty-row">加载更新提醒失败：${escapeHtml(error.response?.data?.error || error.message)}。请确认已运行社区功能 SQL。</p>`;
+                document.getElementById('updateReportCount').textContent = '—';
+            }
+            try {
+                const response = await axios.get(`${API_BASE}/admin/community/comments?status=pending`);
+                const comments = response.data || [];
+                document.getElementById('commentReviewCount').textContent = comments.length;
+                commentList.innerHTML = comments.length ? comments.map(comment => `
+                    <article class="community-review-card">
+                        <div class="community-review-card-head"><div><span class="community-review-kind comment">评论</span><h3>${escapeHtml(comment.pack_name)}</h3></div><time>${formatCommunityDate(comment.created_at)}</time></div>
+                        <p><b>${escapeHtml(comment.author_name || '玩家')}</b></p><p class="community-review-details">${escapeHtml(comment.content)}</p>
+                        <div class="community-review-actions"><button class="btn-approve" onclick="moderateCommunityComment('${escapeHtml(comment.id)}','approved')">公开评论</button><button class="btn-reject" onclick="moderateCommunityComment('${escapeHtml(comment.id)}','rejected')">不公开</button></div>
+                    </article>`).join('') : '<p class="empty-row">目前没有待审核的评论。</p>';
+            } catch (error) {
+                commentList.innerHTML = `<p class="empty-row">加载评论失败：${escapeHtml(error.response?.data?.error || error.message)}。请确认已运行社区功能 SQL。</p>`;
+                document.getElementById('commentReviewCount').textContent = '—';
+            }
+            try {
+                const response = await axios.get(`${API_BASE}/admin/community/issue-reports?status=pending`);
+                const reports = response.data || [];
+                document.getElementById('issueReportCount').textContent = reports.length;
+                const labels = { download_broken: '下载失败 / 文件损坏', file_mismatch: '文件版本不匹配', source_broken: '来源链接失效', other: '其他问题' };
+                issueList.innerHTML = reports.length ? reports.map(report => `
+                    <article class="community-review-card">
+                        <div class="community-review-card-head"><div><span class="community-review-kind issue">${escapeHtml(labels[report.issue_type] || '问题反馈')}</span><h3>${escapeHtml(report.pack_name)}</h3></div><time>${formatCommunityDate(report.created_at)}</time></div>
+                        <p><b>提交者：</b>${escapeHtml(report.reporter_name || '玩家')}</p>
+                        <p class="community-review-details">${escapeHtml(report.details)}</p>
+                        <div class="community-review-actions"><button class="btn-approve" onclick="moderateCommunityIssue('${escapeHtml(report.id)}','resolved')">标记已处理</button><button class="btn-reject" onclick="moderateCommunityIssue('${escapeHtml(report.id)}','rejected')">不采纳</button></div>
+                    </article>`).join('') : '<p class="empty-row">目前没有待处理的问题反馈。</p>';
+            } catch (error) {
+                issueList.innerHTML = `<p class="empty-row">加载问题反馈失败：${escapeHtml(error.response?.data?.error || error.message)}。请确认已运行更新后的社区功能 SQL。</p>`;
+                document.getElementById('issueReportCount').textContent = '—';
+            }
+            try {
+                const response = await axios.get(`${API_BASE}/admin/community/compatibility-reports?status=pending`);
+                const reports = response.data || [];
+                document.getElementById('compatibilityReportCount').textContent = reports.length;
+                compatibilityList.innerHTML = reports.length ? reports.map(report => `
+                    <article class="community-review-card">
+                        <div class="community-review-card-head"><div><span class="community-review-kind ${report.result === 'works' ? 'compatible' : 'issue'}">${report.result === 'works' ? '实测可用' : '遇到问题'}</span><h3>${escapeHtml(report.pack_name)}</h3></div><time>${formatCommunityDate(report.created_at)}</time></div>
+                        <p><b>游戏版本：</b>${escapeHtml(report.game_version)}　<b>加载器：</b>${escapeHtml(report.loader)}　<b>提交者：</b>${escapeHtml(report.reporter_name || '玩家')}</p>
+                        ${report.details ? `<p class="community-review-details">${escapeHtml(report.details)}</p>` : ''}
+                        <div class="community-review-actions"><button class="btn-approve" onclick="moderateCompatibilityReport('${escapeHtml(report.id)}','approved')">公开实测</button><button class="btn-reject" onclick="moderateCompatibilityReport('${escapeHtml(report.id)}','rejected')">不采纳</button></div>
+                    </article>`).join('') : '<p class="empty-row">目前没有待审核的实测反馈。</p>';
+            } catch (error) {
+                compatibilityList.innerHTML = `<p class="empty-row">加载实测反馈失败：${escapeHtml(error.response?.data?.error || error.message)}。请确认已运行更新后的社区功能 SQL。</p>`;
+                document.getElementById('compatibilityReportCount').textContent = '—';
+            }
+            const pending = Number(document.getElementById('updateReportCount').textContent) || 0;
+            const pendingComments = Number(document.getElementById('commentReviewCount').textContent) || 0;
+            const pendingIssues = Number(document.getElementById('issueReportCount').textContent) || 0;
+            const pendingCompatibility = Number(document.getElementById('compatibilityReportCount').textContent) || 0;
+            document.getElementById('communityPendingBadge').textContent = pending + pendingComments + pendingIssues + pendingCompatibility;
+        }
+
+        let communityPatrolPacks = [];
+
+        function patrolAge(value) {
+            if (!value) return '从未巡查';
+            const days = Math.max(0, Math.floor((Date.now() - new Date(value).getTime()) / 86400000));
+            if (!days) return '今天巡查';
+            if (days === 1) return '1 天前巡查';
+            return `${days} 天前巡查`;
+        }
+
+        function renderCommunityPatrol() {
+            const list = document.getElementById('communityPatrolList');
+            const query = (document.getElementById('communityPatrolSearch')?.value || '').trim().toLowerCase();
+            const packs = communityPatrolPacks.filter(pack => [pack.name, pack.gversion, pack.i18team].some(value => String(value || '').toLowerCase().includes(query)));
+            document.getElementById('communityPatrolResultCount').textContent = `${packs.length} / ${communityPatrolPacks.length} 个整合包`;
+            list.innerHTML = packs.length ? packs.map(pack => `
+                <article class="community-review-card patrol-card">
+                    <div class="community-review-card-head"><div><span class="community-review-kind comment">${patrolAge(pack.last_checked_at)}</span><h3>${escapeHtml(pack.name)}</h3></div><span class="patrol-version">${escapeHtml(pack.gversion || '版本未标注')}</span></div>
+                    <p><b>汉化组：</b>${escapeHtml(pack.i18team || '未标注')}${pack.upstream_version ? `　<b>已知原包版本：</b>${escapeHtml(pack.upstream_version)}` : ''}</p>
+                    <p class="patrol-last-check">${pack.last_checked_at ? `上次核对：${formatCommunityDate(pack.last_checked_at)}${pack.last_checked_by ? ` · ${escapeHtml(pack.last_checked_by)}` : ''}` : '还没有巡查记录'}</p>
+                    ${pack.upstream_updated_at ? `<p class="patrol-translation-state ${pack.translation_status === 'pending' ? 'pending' : 'current'}">汉化状态：${pack.translation_status === 'pending' ? '待跟进' : `已跟进${pack.translation_updated_at ? ` · ${formatCommunityDate(pack.translation_updated_at)}` : ''}`}${pack.translation_updated_version ? `（${escapeHtml(pack.translation_updated_version)}）` : ''}</p>` : ''}
+                    <div class="community-review-actions patrol-actions">${pack.source_url ? `<a class="community-review-source" href="${safeUrl(pack.source_url)}" target="_blank" rel="noopener noreferrer"><i class="fas fa-arrow-up-right-from-square"></i> 打开作者页面</a>` : '<span class="patrol-no-source">还没有作者链接，请先在整合包管理中补上。</span>'}<button class="btn-approve" onclick="markPackChecked('${escapeHtml(pack.id)}')">无更新，标记已检查</button>${pack.translation_status === 'pending' ? `<button class="btn-translation-current" onclick="markTranslationCurrent('${escapeHtml(pack.id)}')">汉化已跟进</button>` : ''}</div>
+                </article>`).join('') : '<p class="empty-row">没有匹配的整合包。</p>';
+        }
+
+        async function loadCommunityPatrol() {
+            const list = document.getElementById('communityPatrolList');
+            list.innerHTML = '<p class="empty-row">正在加载巡查清单…</p>';
+            try {
+                const response = await axios.get(`${API_BASE}/admin/community/patrol`);
+                communityPatrolPacks = response.data || [];
+                document.getElementById('patrolCount').textContent = communityPatrolPacks.length;
+                renderCommunityPatrol();
+            } catch (error) {
+                communityPatrolPacks = [];
+                document.getElementById('patrolCount').textContent = '—';
+                list.innerHTML = `<p class="empty-row">加载巡查清单失败：${escapeHtml(error.response?.data?.error || error.message)}。请确认已运行更新后的社区功能 SQL。</p>`;
+            }
+        }
+
+        async function markPackChecked(id) {
+            try {
+                const response = await axios.put(`${API_BASE}/admin/community/patrol/${encodeURIComponent(id)}/checked`);
+                const pack = communityPatrolPacks.find(item => String(item.id) === String(id));
+                if (pack) Object.assign(pack, response.data.data);
+                renderCommunityPatrol();
+                if (response.data.historySaved === false) alert('已记录巡查，但修改历史没有写入。请确认已运行更新后的社区 SQL。');
+            } catch (error) {
+                alert('记录巡查失败：' + (error.response?.data?.error || error.message));
+            }
+        }
+
+        async function markTranslationCurrent(id) {
+            if (!confirm('请先确认已经更新汉化文件和详情页版本信息，再标记为已跟进。继续吗？')) return;
+            try {
+                const response = await axios.put(`${API_BASE}/admin/community/patrol/${encodeURIComponent(id)}/translation-current`);
+                const pack = communityPatrolPacks.find(item => String(item.id) === String(id));
+                if (pack) Object.assign(pack, response.data.data);
+                renderCommunityPatrol();
+                if (response.data.historySaved === false) alert('状态已更新，但修改历史没有写入。请确认已运行更新后的社区 SQL。');
+            } catch (error) {
+                alert('标记失败：' + (error.response?.data?.error || error.message));
+            }
+        }
+
+        async function moderateCommunityIssue(id, status) {
+            const message = status === 'resolved' ? '确认已修复或已更新相关信息？' : '确认不采纳这条问题反馈？';
+            if (!confirm(message)) return;
+            try {
+                await axios.put(`${API_BASE}/admin/community/issue-reports/${encodeURIComponent(id)}`, { status });
+                await loadCommunityContent();
+            } catch (error) {
+                alert('处理失败：' + (error.response?.data?.error || error.message));
+            }
+        }
+
+        async function moderateCompatibilityReport(id, status) {
+            const message = status === 'approved' ? '确认公开这条实测反馈？' : '确认不采纳这条实测反馈？';
+            if (!confirm(message)) return;
+            try {
+                await axios.put(`${API_BASE}/admin/community/compatibility-reports/${encodeURIComponent(id)}`, { status });
+                await loadCommunityContent();
+            } catch (error) {
+                alert('处理失败：' + (error.response?.data?.error || error.message));
+            }
+        }
+
+        function showCommunityTab(tab) {
+            const panels = {
+                updates: 'communityUpdatesPanel',
+                comments: 'communityCommentsPanel',
+                issues: 'communityIssuesPanel',
+                compatibility: 'communityCompatibilityPanel',
+                patrol: 'communityPatrolPanel'
+            };
+            Object.entries(panels).forEach(([key, id]) => { document.getElementById(id).hidden = key !== tab; });
+            const tabIndex = { updates: 0, comments: 1, issues: 2, compatibility: 3, patrol: 4 }[tab] ?? 0;
+            document.querySelectorAll('.community-tab').forEach((button, index) => button.classList.toggle('active', index === tabIndex));
+            if (tab === 'patrol') loadCommunityPatrol();
+        }
+
+        async function approveUpdateReport(id) {
+            try {
+                await axios.put(`${API_BASE}/admin/community/update-reports/${encodeURIComponent(id)}/approve`);
+                await loadCommunityContent();
+                alert('已核对通过，整合包详情页已显示更新信息。');
+            } catch (error) {
+                alert('操作失败：' + (error.response?.data?.error || error.message));
+            }
+        }
+
+        async function rejectUpdateReport(id) {
+            if (!confirm('确认不采纳这条更新提醒吗？')) return;
+            try {
+                await axios.put(`${API_BASE}/admin/community/update-reports/${encodeURIComponent(id)}/reject`);
+                await loadCommunityContent();
+            } catch (error) {
+                alert('操作失败：' + (error.response?.data?.error || error.message));
+            }
+        }
+
+        async function moderateCommunityComment(id, status) {
+            try {
+                await axios.put(`${API_BASE}/admin/community/comments/${encodeURIComponent(id)}`, { status });
+                await loadCommunityContent();
+            } catch (error) {
+                alert('操作失败：' + (error.response?.data?.error || error.message));
+            }
+        }
+
         // 页面切换
         document.querySelectorAll('.nav-item').forEach(item => {
             item.addEventListener('click', () => {
@@ -923,7 +1350,8 @@ async function checkAuth() {
                     pending: '待审核列表',
                     approved: '已通过列表',
                     rejected: '已拒绝列表',
-                    modpacks: '整合包管理'
+                    modpacks: '整合包管理',
+                    community: '社区审核'
                 };
                 document.getElementById('pageTitle').textContent = titles[pageId];
                 
@@ -931,6 +1359,7 @@ async function checkAuth() {
                 if (pageId === 'modpacks') loadModpacks();
                 if (pageId === 'pending' || pageId === 'approved' || pageId === 'rejected') loadAllSubmissions();
                 if (pageId === 'dashboard') loadStats();
+                if (pageId === 'community') loadCommunityContent();
             });
         });
 
@@ -987,6 +1416,7 @@ async function fetchCurseforgeImage(event) {
             loadStats();
             loadAllSubmissions();
             loadModpacks();
+            loadCommunityContent();
         })();
     </script>
 </body>

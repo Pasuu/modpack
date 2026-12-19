@@ -70,12 +70,28 @@
             "dest": "/client/modpacks.html"
         },
         {
+            "src": "/pack.html",
+            "dest": "/client/pack.html"
+        },
+        {
             "src": "/submit.html",
             "dest": "/client/submit.html"
         },
         {
             "src": "/my-submissions.html",
             "dest": "/client/my-submissions.html"
+        },
+        {
+            "src": "/favorites.html",
+            "dest": "/client/favorites.html"
+        },
+        {
+            "src": "/updates.html",
+            "dest": "/client/updates.html"
+        },
+        {
+            "src": "/share/(.*)",
+            "dest": "/server/index.js"
         },
         {
             "src": "/disclaimer.html",

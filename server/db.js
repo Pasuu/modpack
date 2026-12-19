@@ -3,6 +3,7 @@ const { createClient } = require('@supabase/supabase-js');
 const supabaseUrl = process.env.SUPABASE_URL;
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY;
+const storageBucket = process.env.SUPABASE_STORAGE_BUCKET || 'modpacks';
 
 if (!supabaseUrl || !supabaseAnonKey) {
     console.error('请设置 SUPABASE_URL 和 SUPABASE_ANON_KEY 环境变量');
@@ -18,4 +19,4 @@ const supabaseAdmin = supabaseServiceKey
     ? createClient(supabaseUrl || '', supabaseServiceKey)
     : supabase;
 
-module.exports = { supabase, supabaseAdmin };
+module.exports = { supabase, supabaseAdmin, storageBucket };
